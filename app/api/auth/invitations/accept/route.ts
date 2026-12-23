@@ -38,9 +38,24 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const passwordHash = await hashPassword(password);
     const tokenHash = createHash("sha256").update(token).digest("hex");
     const now = new Date();
+    const validInvitation = await prisma.employeeInvitation.findFirst({
+      where: {
+        tokenHash,
+        email,
+        acceptedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        organization: { status: "ACTIVE" },
+        branch: { status: "ACTIVE" },
+      },
+      select: { id: true },
+    });
+    if (!validInvitation) {
+      return NextResponse.json({ error: "Invitation is invalid, expired, or already used" }, { status: 400 });
+    }
+    const passwordHash = await hashPassword(password);
 
     const created = await prisma.$transaction(async (tx) => {
       const invitation = await tx.employeeInvitation.findFirst({
