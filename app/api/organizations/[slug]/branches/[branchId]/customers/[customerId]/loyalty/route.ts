@@ -30,7 +30,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const balance = await tx.loyaltyTransaction.aggregate({ where: { organizationId: actor.organizationId, customerId }, _sum: { points: true } });
       const nextBalance = (balance._sum.points ?? 0) + Number(p.points);
       if (nextBalance < 0) throw new Error("INSUFFICIENT_POINTS");
-      const entry = await tx.loyaltyTransaction.create({ data: { organizationId: actor.organizationId, customerId, type: "ADJUSTMENT", points: Number(p.points), note: p.note.trim(), idempotencyKey: p.idempotencyKey }, select: { id: true, points: true, note: true, createdAt: true } });
+      const entry = await tx.loyaltyTransaction.create({ data: { organizationId: actor.organizationId, customerId, type: "ADJUSTMENT", points: Number(p.points), note: (p.note as string).trim(), idempotencyKey: p.idempotencyKey }, select: { id: true, points: true, note: true, createdAt: true } });
       await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "loyalty.points.adjusted", entityType: "Customer", entityId: customerId, metadata: { customerCode: customer.customerCode, points: entry.points, reason: entry.note, balanceAfter: nextBalance } } });
       return { entry, pointsBalance: nextBalance };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
