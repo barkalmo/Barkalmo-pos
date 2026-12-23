@@ -18,12 +18,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const customer = await prisma.customer.findFirst({
       where: { id: customerId, organizationId: actor.organizationId },
       select: { id: true, customerCode: true, displayName: true, email: true, phone: true, address: true, notes: true, status: true, createdAt: true,
-        sales: { where: { branchId: actor.branchId }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, receiptNo: true, status: true, grandTotal: true, createdAt: true, payments: { select: { method: true, amount: true } } } },
+        sales: { orderBy: { createdAt: "desc" }, take: 50, select: { id: true, receiptNo: true, status: true, grandTotal: true, createdAt: true, branch: { select: { name: true } }, payments: { select: { method: true, amount: true } } } },
         loyaltyEntries: { orderBy: { createdAt: "desc" }, take: 100, select: { id: true, type: true, points: true, note: true, createdAt: true, sale: { select: { receiptNo: true } } } },
       },
     });
     if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
-    const pointsBalance = customer.loyaltyEntries.reduce((sum, entry) => sum + entry.points, 0);
+    const balance = await prisma.loyaltyTransaction.aggregate({ where: { organizationId: actor.organizationId, customerId }, _sum: { points: true } });\n    const pointsBalance = balance._sum.points ?? 0;
     return NextResponse.json({ customer: { ...customer, createdAt: customer.createdAt.toISOString(), sales: customer.sales.map(s => ({ ...s, grandTotal: s.grandTotal.toString(), createdAt: s.createdAt.toISOString(), payments: s.payments.map(p => ({ ...p, amount: p.amount.toString() })) })), loyaltyEntries: customer.loyaltyEntries.map(entry => ({ ...entry, createdAt: entry.createdAt.toISOString() })), pointsBalance } });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
