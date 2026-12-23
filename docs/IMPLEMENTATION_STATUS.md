@@ -7,10 +7,15 @@ This document distinguishes committed code from agreed scope that is not yet imp
 - Next.js 15 / React 19 / TypeScript application foundation.
 - Barkalmo responsive theme, dashboard and workspace module landing pages.
 - Pull-request CI for Prisma generation, TypeScript checking and production build.
-- Prisma models and migrations for organizations, branches, users, memberships, roles, permissions, role assignments, branch assignments, products, product codes, stock balances, stock movements, audit events, sales, sale lines and payments.
-- Permission catalogue and reusable permission/branch-scope helpers.
-- Server-side manual inventory movement service with live membership, role permission and branch-assignment checks, idempotency, negative-stock protection, serializable transaction, balance update and audit event.
-- Product requirements, architecture and security documentation.
+- Prisma models and migrations for organizations, branches, users, memberships, roles, permissions, role assignments, branch assignments, products, product codes, inventory balances/movements, audit events, sales, sale lines and payments.
+- Server-side manual inventory movement service with current membership, role permission and branch checks, idempotency, negative-stock protection, serializable transaction, balance update and audit event.
+- Scrypt password hashing and verification.
+- Opaque database-backed sessions with hashed tokens, 12-hour expiry, revocation and HTTP-only same-site cookies.
+- Database-backed failed-login throttling.
+- Session create/inspect/revoke HTTP endpoints.
+- Server-side organization and branch context resolver.
+- Authenticated branch-scoped inventory movement HTTP endpoint.
+- Product requirements, architecture, security, authentication and inventory documentation.
 
 ## UI foundation only
 
@@ -18,11 +23,12 @@ The dashboard and module landing pages communicate the agreed product structure.
 
 ## Not implemented or not verified
 
-- Authentication, sessions, password recovery and multi-factor authentication. User and membership records exist, but no sign-in system is wired.
-- Organization onboarding and tenant-safe server-side session context.
-- Full PostgreSQL row-level security and comprehensive cross-tenant constraints.
-- Operational product, branch, employee, customer, supplier and warehouse management screens and APIs.
-- Full inventory operations UI, receiving workflow, stock counts and multi-branch transfer orchestration. The first manual movement service is implemented but requires integration testing.
+- Employee invitation, initial password provisioning, password recovery, email verification and MFA.
+- Session/device management UI and administrator provisioning workflows.
+- PostgreSQL row-level security and comprehensive cross-tenant composite constraints.
+- Automated authentication, authorization, tenant-isolation, concurrency and end-to-end tests.
+- Full product, branch, employee, customer, supplier and warehouse management screens and APIs.
+- Full inventory operations UI, receiving workflow, stock counts and multi-branch transfer orchestration.
 - Transaction-safe checkout, tax/discount validation, receipt issuance, voids and refunds.
 - Purchasing and supplier invoice workflows.
 - Loyalty points, promotions and redemption.
@@ -31,15 +37,14 @@ The dashboard and module landing pages communicate the agreed product structure.
 - Finance, accounting, HR and payroll workflows.
 - Tauri desktop client, Flutter mobile client and offline synchronization.
 - Device management, full audit review UI and background jobs.
-- Automated unit, integration, tenant-isolation, concurrency and end-to-end tests.
 - Database migrations applied to the connected Render database.
-- Production secrets, backups, monitoring and recovery validation.
+- Production secrets, backups, monitoring, edge rate limiting and recovery validation.
 - Browser-based visual verification of the latest feature branch.
 
 ## Deployment notes
 
-The existing Render service tracks GitHub `main`. Feature branch changes are not deployed by that service. The free PostgreSQL instance is a temporary staging resource, expires on 20 January 2027 and is in Oregon while the web service is in Frankfurt. It must not be treated as a production database.
+The existing Render service tracks GitHub `main`. The consolidated foundation merge deployed successfully. The authentication/session branch is not merged or deployed. The free PostgreSQL instance is temporary staging infrastructure, expires on 20 January 2027 and is in Oregon while the web service is in Frankfurt. It must not be treated as a production database. Render does not currently run Prisma migrations as part of the service build.
 
 ## Release policy
 
-All implementation is committed to feature branches and proposed through pull requests. No changes are merged to `main` without explicit user acceptance. A passing CI build is not a substitute for security review, integration tests or verified deployment.
+Continue implementation on feature branches and use pull requests. Do not merge or deploy additional work without explicit user approval. A passing CI build is not a substitute for security review, integration tests or verified database migration.
