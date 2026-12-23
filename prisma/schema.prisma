@@ -80,6 +80,7 @@ model Organization {
   status             RecordStatus        @default(ACTIVE)
   branches           Branch[]
   products           Product[]
+  productCodes       ProductBarcode[]
   memberships        Membership[]
   roles              Role[]
   auditEvents        AuditEvent[]
@@ -214,6 +215,7 @@ model ProductBarcode {
   productId      String
   value          String
   type           ProductCodeType @default(BARCODE)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
   createdAt      DateTime        @default(now())
   @@unique([organizationId, value])
