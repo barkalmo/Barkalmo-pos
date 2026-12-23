@@ -68,9 +68,33 @@ model User {
   memberships   Membership[]
   auditEvents   AuditEvent[]
   stockMovements InventoryMovement[] @relation("InventoryMovementActor")
+  sessions      AuthSession[]
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
+}
+
+model AuthSession {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastSeenAt DateTime?
+  userAgent  String?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model AuthAttempt {
+  emailHash       String   @id
+  failures        Int      @default(0)
+  windowStartedAt DateTime @default(now())
+  blockedUntil    DateTime?
+  updatedAt       DateTime @updatedAt
+  @@index([blockedUntil])
 }
 
 model Organization {
