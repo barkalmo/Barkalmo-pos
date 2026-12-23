@@ -185,7 +185,7 @@ export async function POST(
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "sale.completed", entityType: "Sale", entityId: created.id,
           metadata: {
-            receiptNo, lineCount: saleLines.length, grandTotal: grandTotal.toString(), paymentMethod,
+            receiptNo, lineCount: saleLines.length, grandTotal: grandTotal.toString(), paymentMethod: paymentMethod as PaymentMethod,
             customerId, loyaltyDiscount: loyaltyDiscount.toString(), pointsRedeemed, pointsEarned,
           },
         },
