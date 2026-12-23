@@ -155,7 +155,7 @@ export async function POST(
     return NextResponse.json({
       reviewed: true, status: "APPROVED",
       organization: result.organization, branch: result.branch,
-      ownerAccess: result.ownerAccess, invitationUrl,
+      ownerAccess: result.ownerAccess, invitationUrl: inviteUrl,
       invitationExpiresAt: inviteUrl ? expiresAt.toISOString() : null,
     }, { status: 200 });
   } catch (error) {
