@@ -13,6 +13,12 @@ enum RecordStatus {
   ARCHIVED
 }
 
+enum OrganizationApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum SaleStatus {
   DRAFT
   COMPLETED
@@ -70,6 +76,8 @@ model User {
   stockMovements InventoryMovement[] @relation("InventoryMovementActor")
   sessions      AuthSession[]
   sentEmployeeInvitations EmployeeInvitation[] @relation("EmployeeInvitationSender")
+  platformAdminGrant PlatformAdminGrant?
+  reviewedOrganizationApplications OrganizationApplication[] @relation("OrganizationApplicationReviewer")
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
@@ -376,4 +384,37 @@ model EmployeeInvitationRole {
   createdAt    DateTime @default(now())
   @@unique([invitationId, roleId])
   @@index([roleId])
+}
+
+
+model PlatformAdminGrant {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  grantedAt DateTime @default(now())
+  revokedAt DateTime?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([revokedAt])
+}
+
+model OrganizationApplication {
+  id              String                        @id @default(cuid())
+  organizationName String
+  requestedSlug   String
+  businessType    String
+  contactName     String
+  contactEmail    String
+  contactPhone    String?
+  country         String
+  firstBranchName String
+  notes           String?
+  status          OrganizationApplicationStatus @default(PENDING)
+  organizationId  String?                       @unique
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNote      String?
+  createdAt       DateTime                      @default(now())
+  updatedAt       DateTime                      @updatedAt
+  reviewedBy      User?                         @relation("OrganizationApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  @@index([status, createdAt])
+  @@index([contactEmail, createdAt])
 }
