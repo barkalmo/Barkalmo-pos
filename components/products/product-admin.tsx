@@ -116,7 +116,7 @@ export function ProductAdmin({ organizationSlug, branchId }: { organizationSlug:
               <label>Product name *<input required maxLength={160} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fresh milk" /></label>
               <label>SKU *<input required maxLength={64} value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} placeholder="e.g. MILK-001" pattern="[A-Za-z0-9][A-Za-z0-9._/-]{0,63}" /></label>
               <label>Unit selling price (KES) *<input required type="number" min="0" max="9999999999999999" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" /></label>
-              <label>Selling unit *<select value={unit} onChange={(e) => setUnit(e.target.value)}>{UNITS.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}</option>)}</select></label>
+              <label>Selling unit *<select value={unit} onChange={(e) => setUnit(e.target.value)}>{UNITS.map((value) => <option key={value} value={value}>{value.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())}</option>)}</select></label>
               <label>Quantity precision<select value={scale} onChange={(e) => setScale(e.target.value)}><option value="0">Whole units</option><option value="1">1 decimal place</option><option value="2">2 decimal places</option><option value="3">3 decimal places</option></select></label>
               <label className={styles.description}>Description<input maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional product details" /></label>
             </div>
@@ -145,7 +145,7 @@ export function ProductAdmin({ organizationSlug, branchId }: { organizationSlug:
             {filtered.map((product) => <tr key={product.id}>
               <td><strong>{product.name}</strong>{product.description && <small>{product.description}</small>}</td>
               <td><strong className={styles.sku}>{product.sku}</strong>{product.codes.length > 0 && <small>{product.codes.map((code) => `${code.type}: ${code.value}`).join(" · ")}</small>}</td>
-              <td>{product.unitOfMeasure.replaceAll("_", " ")}<small>{product.quantityScale} decimal places</small></td>
+              <td>{product.unitOfMeasure.replace(/_/g, " ")}<small>{product.quantityScale} decimal places</small></td>
               <td className={styles.price}>KES {Number(product.unitPrice).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               <td>{product.trackInventory ? Number(product.branchStock).toLocaleString("en-KE", { maximumFractionDigits: 3 }) : "Not tracked"}</td>
               <td><span className={product.trackInventory ? styles.tracked : styles.untracked}>{product.trackInventory ? "Tracked" : "Off"}</span></td>
