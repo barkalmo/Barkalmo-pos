@@ -75,3 +75,8 @@ M-Pesa Daraja, card processors, email/SMS, accounting exports and online fulfill
 ## Architecture status
 
 The current codebase implements the Next.js/Prisma application foundation, dashboard, module landing pages, access-control data model, manual inventory movement domain service, authentication/session primitives and the first authenticated inventory endpoint. The wider architecture above guides incremental implementation and is not a claim that all described services and clients exist.
+
+
+## Organisation acquisition and tenant provisioning
+
+Business organisations enter Barkalmo Cloud POS through the public `/get-started` application flow. Applications are stored as pending records and cannot create an active tenant directly. An authenticated account with a non-revoked `PlatformAdminGrant` must review the application. Approval provisions the organisation, its first branch, an initial owner role and a minimum permission set in one serializable database transaction. The applicant is linked to an existing user account when one already exists; otherwise a hashed, single-use, 48-hour employee invitation is issued for the initial owner. Platform-admin grants are deliberately separate from organisation roles and must be bootstrapped through a controlled operator process. Subscription billing, automatic email, bot protection, applicant status lookup and broad tenant RLS remain separate pending work.
