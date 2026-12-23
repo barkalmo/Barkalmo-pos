@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { OrganizationApplicationStatus } from "@prisma/client";
+import { OrganizationApplicationStatus } from "@/generated/prisma/client";
 import { requirePlatformAdmin, PlatformAdminError } from "@/lib/auth/platform-admin";
 import { prisma } from "@/lib/prisma";
 
