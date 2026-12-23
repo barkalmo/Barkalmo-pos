@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { OrganizationApplicationStatus } from "@prisma/client";
 import { requirePlatformAdmin, PlatformAdminError } from "@/lib/auth/platform-admin";
 import { prisma } from "@/lib/prisma";
 
@@ -8,7 +9,9 @@ export async function GET(request: NextRequest) {
   try {
     await requirePlatformAdmin();
     const status = request.nextUrl.searchParams.get("status");
-    const where = status === "PENDING" || status === "APPROVED" || status === "REJECTED" ? { status } : {};
+    const where = status === "PENDING" || status === "APPROVED" || status === "REJECTED"
+      ? { status: status as OrganizationApplicationStatus }
+      : {};
     const applications = await prisma.organizationApplication.findMany({
       where,
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
