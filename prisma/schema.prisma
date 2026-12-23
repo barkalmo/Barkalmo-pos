@@ -19,7 +19,14 @@ enum OrganizationApplicationStatus {
   REJECTED
 }
 
-enum LoyaltyTransactionType {\n  EARN\n  REDEEM\n  ADJUSTMENT\n  EXPIRY\n}\n\nenum SaleStatus {
+enum LoyaltyTransactionType {
+  EARN
+  REDEEM
+  ADJUSTMENT
+  EXPIRY
+}
+
+enum SaleStatus {
   DRAFT
   COMPLETED
   VOIDED
