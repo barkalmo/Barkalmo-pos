@@ -90,3 +90,12 @@ The online store is branded by the organization and uses shared organization cat
 ## Current implementation truth
 
 The repository currently contains the Next.js application foundation, the styled dashboard, module landing pages, initial Prisma organization/branch/product/inventory/sales entities, and shared domain helper functions. The module registry describes the agreed scope; it is not evidence that each module's workflows are already implemented. See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
+
+
+## Business acquisition and organisation onboarding
+
+- A business applies through Barkalmo Cloud POS; public submission creates only a pending application.
+- Barkalmo platform operations reviews and approves or rejects applications.
+- Approval provisions an isolated organisation workspace, first branch and initial owner access.
+- Each organisation controls its own staff, roles, products, inventory, sales and branch operations within the shared platform.
+- Subscription plans, billing, trials, automated email and account lifecycle enforcement are separate capabilities and must be implemented before commercial self-service launch.
