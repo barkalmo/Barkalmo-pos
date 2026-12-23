@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AcceptInvitationForm } from "@/components/auth/accept-invitation-form";
 
 export default async function AcceptInvitationPage({
@@ -9,7 +10,7 @@ export default async function AcceptInvitationPage({
   return (
     <main className="auth-page">
       <section className="auth-card">
-        <a className="auth-brand" href="/">Barkalmo <span>Cloud POS</span></a>
+        <Link className="auth-brand" href="/">Barkalmo <span>Cloud POS</span></Link>
         <p className="auth-eyebrow">EMPLOYEE ACCESS</p>
         <h1>Set up your account</h1>
         <p className="auth-description">Complete your organization invitation to access your assigned branch.</p>
