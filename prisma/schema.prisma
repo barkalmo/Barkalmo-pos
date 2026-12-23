@@ -333,6 +333,8 @@ model Sale {
   subtotal    Decimal     @db.Decimal(18, 2)
   taxTotal    Decimal     @default(0) @db.Decimal(18, 2)
   grandTotal  Decimal     @db.Decimal(18, 2)
+  loyaltyDiscount Decimal @default(0) @db.Decimal(18, 2)
+  loyaltyPointsRedeemed Int @default(0)
   branch      Branch      @relation(fields: [branchId], references: [id])
   lines       SaleLine[]
   payments    Payment[]
