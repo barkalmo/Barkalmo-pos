@@ -1,4 +1,4 @@
-import { InventoryMovementType, Prisma } from "@prisma/client";
+import { InventoryMovementType, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hasPermission } from "@/lib/domain/access-control";
 
