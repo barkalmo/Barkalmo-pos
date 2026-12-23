@@ -48,11 +48,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "purchasing.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const supplier = await prisma.supplier.create({
-      data: { organizationId: actor.organizationId, name, contactName: contactName || null, email: email || null, phone: phone || null, taxNumber: taxNumber || null, address: address || null, notes: notes || null },
-      select: { id: true, name: true, contactName: true, email: true, phone: true, taxNumber: true, address: true, notes: true },
+    const supplier = await prisma.$transaction(async tx => {
+      const created = await tx.supplier.create({
+        data: { organizationId: actor.organizationId, name, contactName: contactName || null, email: email || null, phone: phone || null, taxNumber: taxNumber || null, address: address || null, notes: notes || null },
+        select: { id: true, name: true, contactName: true, email: true, phone: true, taxNumber: true, address: true, notes: true },
+      });
+      await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "supplier.created", entityType: "Supplier", entityId: created.id, metadata: { name: created.name } } });
+      return created;
     });
-    await prisma.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "supplier.created", entityType: "Supplier", entityId: supplier.id, metadata: { name: supplier.name } } });
     return NextResponse.json({ supplier }, { status: 201 });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
