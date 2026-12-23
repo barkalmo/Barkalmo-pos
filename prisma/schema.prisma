@@ -19,7 +19,7 @@ enum OrganizationApplicationStatus {
   REJECTED
 }
 
-enum SaleStatus {
+enum LoyaltyTransactionType {\n  EARN\n  REDEEM\n  ADJUSTMENT\n  EXPIRY\n}\n\nenum SaleStatus {
   DRAFT
   COMPLETED
   VOIDED
@@ -419,4 +419,57 @@ model OrganizationApplication {
   organization    Organization?                 @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   @@index([status, createdAt])
   @@index([contactEmail, createdAt])
+}
+
+
+model Customer {
+  id             String @id @default(cuid())
+  organizationId String
+  customerCode   String
+  displayName    String
+  email          String?
+  phone          String?
+  address        String?
+  notes          String?
+  status         RecordStatus @default(ACTIVE)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sales          Sale[]
+  loyaltyEntries LoyaltyTransaction[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@unique([organizationId, customerCode])
+  @@index([organizationId, status, displayName])
+  @@index([organizationId, email])
+  @@index([organizationId, phone])
+}
+
+model LoyaltyProgram {
+  id                       String @id @default(cuid())
+  organizationId           String @unique
+  enabled                  Boolean @default(false)
+  earnPointsPerCurrency    Decimal @default(1) @db.Decimal(12, 4)
+  redemptionValuePerPoint  Decimal @default(0.01) @db.Decimal(12, 4)
+  minimumRedemptionPoints  Int @default(100)
+  organization             Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}
+
+model LoyaltyTransaction {
+  id             String @id @default(cuid())
+  organizationId String
+  customerId     String
+  saleId         String?
+  type           LoyaltyTransactionType
+  points         Int
+  note           String?
+  idempotencyKey String?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale           Sale? @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, customerId, createdAt])
+  @@index([saleId])
 }
