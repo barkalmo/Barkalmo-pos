@@ -48,37 +48,22 @@ export async function recordManualInventoryMovement(
     throw new Error("Outbound movement quantity must be positive");
   }
 
-  const unitCost = input.unitCost === undefined ? null : new Prisma.Decimal(input.unitCost);
-  if (unitCost && (!unitCost.isFinite() || unitCost.isNegative())) {
-    throw new Error("Unit cost must be a valid non-negative decimal");
+  if (input.unitCost !== undefined && !/^\\d+(?:\\.\\d{1,2})?$/.test(input.unitCost)) {
+    throw new Error("Unit cost must be a decimal with up to 2 places");
   }
+  const unitCost = input.unitCost === undefined ? null : new Prisma.Decimal(input.unitCost);
 
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.inventoryMovement.findFirst({
-      where: {
-        organizationId: actor.organizationId,
-        idempotencyKey: input.idempotencyKey,
-      },
-    });
-    if (existing) {
-      if (
-        existing.branchId !== actor.branchId ||
-        existing.productId !== input.productId ||
-        existing.type !== input.type ||
-        !existing.quantity.equals(quantity)
-      ) {
-        throw new Error("Idempotency key was already used for a different movement");
-      }
-      return existing;
-    }
 
+
+    const now = new Date();
     const membership = await tx.membership.findFirst({
       where: {
         organizationId: actor.organizationId,
         userId: actor.userId,
         status: "ACTIVE",
-        startsAt: { lte: new Date() },
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        startsAt: { lte: now },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       include: {
         user: { select: { status: true } },
@@ -104,6 +89,9 @@ export async function recordManualInventoryMovement(
     );
     if (!branchAssigned) throw new Error("Branch access denied");
 
+    if (membership.roles.some((assignment) => assignment.role.organizationId !== actor.organizationId)) {
+      throw new Error("Cross-organization role assignment detected");
+    }
     const grants = membership.roles.flatMap((assignment) =>
       assignment.role.permissions.map((grant) => grant.permission.code),
     );
@@ -134,6 +122,23 @@ export async function recordManualInventoryMovement(
     if (!branch) throw new Error("Branch not found in this organization");
     if (!product) throw new Error("Active inventory-tracked product not found in this organization");
 
+    const existing = await tx.inventoryMovement.findFirst({
+      where: {
+        organizationId: actor.organizationId,
+        idempotencyKey: input.idempotencyKey,
+      },
+    });
+    if (existing) {
+      if (
+        existing.branchId !== actor.branchId ||
+        existing.productId !== input.productId ||
+        existing.type !== input.type ||
+        !existing.quantity.equals(quantity)
+      ) {
+        throw new Error("Idempotency key was already used for a different movement");
+      }
+      return existing;
+    }
     const signedQuantity = INCREASING_TYPES.has(input.type)
       ? quantity
       : DECREASING_TYPES.has(input.type)
