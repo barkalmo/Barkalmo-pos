@@ -96,6 +96,7 @@ export async function POST(
       if (existingUser && existingUser.status !== "ACTIVE") throw new Error("OWNER_ACCOUNT_INACTIVE");
       let ownerAccess: "existing_account_linked" | "invitation_created";
       let invitationUrl: string | null = null;
+      let invitationUrl: string | null = null;
       if (existingUser) {
         const membership = await tx.membership.create({
           data: {
