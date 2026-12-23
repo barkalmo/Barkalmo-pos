@@ -6,13 +6,22 @@
 - Data layer: PostgreSQL through Prisma.
 - UI: shared responsive Barkalmo theme and workspace module registry.
 - Domain layer: permission helpers, permission catalogue, exact decimal arithmetic and an inventory movement service.
+- Authentication layer: scrypt password verification, opaque server-side sessions, session cookies and database-backed login throttling.
 - Deployment target: Render web service connected to GitHub.
+
+## Authentication and session lifecycle
+
+The application stores password hashes using scrypt with random salts. Login performs a dummy scrypt derivation when an account is absent or has no password hash, returns generic credential errors and records failures using an atomic PostgreSQL upsert.
+
+On successful login, the server creates a cryptographically random opaque token, stores only its SHA-256 hash and sets the raw token in an HTTP-only, same-site cookie. Sessions expire after 12 hours and can be revoked server-side. Session inspection reads the cookie and confirms the session, expiry and active user status.
+
+Account invitation, password setup, recovery, MFA and session management UI are not yet implemented. No public account-registration route exists.
 
 ## Organization identity and access foundations
 
 The database includes users, organization memberships with start and expiry dates, organization-scoped roles, a permission catalogue, role-permission assignments and branch assignments. These records provide the data foundation for configurable employee duties and branch-level access.
 
-These tables are not an authentication system. A verified server-side session must establish actor identity before any domain service is called. The inventory movement service loads active membership, current role grants and branch assignments from the database rather than trusting permissions supplied by the browser.
+The organization/branch context resolver derives the actor from the verified session, loads the active organization membership, checks membership dates, verifies the branch belongs to the organization and checks the employee's branch assignment. Browser-supplied actor or organization IDs are not used as identity claims.
 
 ## Data ownership and tenant boundaries
 
@@ -22,15 +31,15 @@ The inventory movement service independently verifies that the selected branch a
 
 ## Inventory movement transaction
 
-The first manual inventory movement service supports opening stock, receipts, inbound/outbound adjustments and count variances. It:
+The manual inventory movement service supports opening stock, receipts, inbound/outbound adjustments and count variances. It:
 - Verifies active organization membership and user status.
 - Loads role permissions from current database assignments.
 - Verifies branch assignment and active branch/product ownership.
 - Requires an idempotency key.
 - Prevents negative branch stock.
-- Writes an inventory movement, updates the branch balance and creates an audit event in a serializable database transaction.
+- Writes an inventory movement, updates the branch balance and records an audit event in a serializable database transaction.
 
-The service is a server-side domain function and is not exposed through a public route until authentication and session handling are implemented. Transfer orchestration and sale-linked stock movements are separate workflows still to be implemented.
+The authenticated inventory movement route derives the actor from the session and resolves the organization and branch from server-side database records. Transfer orchestration and sale-linked stock movements remain separate workflows.
 
 ## Transaction boundaries
 
@@ -65,4 +74,4 @@ M-Pesa Daraja, card processors, email/SMS, accounting exports and online fulfill
 
 ## Architecture status
 
-The current codebase implements the Next.js/Prisma application foundation, dashboard, module landing pages, initial access-control data model, permission catalogue and manual inventory movement domain service. The wider architecture above guides incremental implementation and is not a claim that all described services and clients exist.
+The current codebase implements the Next.js/Prisma application foundation, dashboard, module landing pages, access-control data model, manual inventory movement domain service, authentication/session primitives and the first authenticated inventory endpoint. The wider architecture above guides incremental implementation and is not a claim that all described services and clients exist.
