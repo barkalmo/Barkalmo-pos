@@ -76,7 +76,7 @@ export function Purchasing({ organizationSlug, branchId }: { organizationSlug: s
       if (!lines.length) throw new Error("Enter at least one received quantity.");
       const res = await fetch(`${base}/purchase-orders/${encodeURIComponent(receiving.id)}/receive`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: crypto.randomUUID(), lines }) });
       const data = await res.json(); if (!res.ok) throw new Error(data.error || "Goods could not be received");
-      setReceiving(null); setReceivedValues({}); setNotice(`Goods received. Order status: ${data.status.replaceAll("_", " ").toLowerCase()}.`); await load();
+      setReceiving(null); setReceivedValues({}); setNotice(`Goods received. Order status: ${data.status.replace(/_/g, " ").toLowerCase()}.`); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Goods could not be received"); }
     finally { setSaving(false); }
   }
