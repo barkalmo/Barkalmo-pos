@@ -119,6 +119,8 @@ model Organization {
   roles              Role[]
   auditEvents        AuditEvent[]
   inventoryMovements InventoryMovement[]
+  suppliers Supplier[]
+  purchaseOrders PurchaseOrder[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -213,6 +215,7 @@ model Branch {
   inventory          InventoryBalance[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
+  purchaseOrders     PurchaseOrder[]
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
   createdAt          DateTime            @default(now())
@@ -238,6 +241,7 @@ model Product {
   inventory       InventoryBalance[]
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
+  purchaseOrderLines PurchaseOrderLine[]
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@unique([organizationId, sku])
