@@ -38,7 +38,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "customers.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const program = await prisma.$transaction(async tx => {
-      const saved = await tx.loyaltyProgram.upsert({ where: { organizationId: actor.organizationId }, create: { organizationId: actor.organizationId, enabled: p.enabled, earnPointsPerCurrency: earn, redemptionValuePerPoint: redemption, minimumRedemptionPoints: Number(p.minimumRedemptionPoints) }, update: { enabled: p.enabled, earnPointsPerCurrency: earn, redemptionValuePerPoint: redemption, minimumRedemptionPoints: Number(p.minimumRedemptionPoints) } });
+      const saved = await tx.loyaltyProgram.upsert({ where: { organizationId: actor.organizationId }, create: { organizationId: actor.organizationId, enabled: p.enabled as boolean, earnPointsPerCurrency: earn, redemptionValuePerPoint: redemption, minimumRedemptionPoints: Number(p.minimumRedemptionPoints) }, update: { enabled: p.enabled as boolean, earnPointsPerCurrency: earn, redemptionValuePerPoint: redemption, minimumRedemptionPoints: Number(p.minimumRedemptionPoints) } });
       await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "loyalty.program.updated", entityType: "LoyaltyProgram", entityId: saved.id, metadata: { enabled: saved.enabled, earnPointsPerCurrency: saved.earnPointsPerCurrency.toString(), redemptionValuePerPoint: saved.redemptionValuePerPoint.toString(), minimumRedemptionPoints: saved.minimumRedemptionPoints } } });
       return saved;
     });
