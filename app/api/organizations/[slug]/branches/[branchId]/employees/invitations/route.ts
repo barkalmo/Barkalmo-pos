@@ -17,6 +17,45 @@ function originIsAllowed(request: NextRequest): boolean {
   catch { return false; }
 }
 
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ slug: string; branchId: string }> },
+) {
+  const { slug, branchId } = await params;
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "employees.invite")) {
+      return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    }
+    const invitations = await prisma.employeeInvitation.findMany({
+      where: { organizationId: actor.organizationId, branchId: actor.branchId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true, email: true, displayName: true, createdAt: true,
+        expiresAt: true, acceptedAt: true, revokedAt: true,
+        roles: { select: { role: { select: { id: true, key: true, name: true } } } },
+      },
+    });
+    const now = Date.now();
+    return NextResponse.json({
+      invitations: invitations.map((item) => ({
+        id: item.id, email: item.email, displayName: item.displayName,
+        createdAt: item.createdAt.toISOString(), expiresAt: item.expiresAt.toISOString(),
+        acceptedAt: item.acceptedAt?.toISOString() ?? null,
+        revokedAt: item.revokedAt?.toISOString() ?? null,
+        status: item.acceptedAt ? "accepted" : item.revokedAt ? "revoked" : item.expiresAt.getTime() <= now ? "expired" : "pending",
+        roles: item.roles.map(({ role }) => role),
+      })),
+    });
+  } catch (error) {
+    if (error instanceof OrganizationContextError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    return NextResponse.json({ error: "Unable to load employee invitations" }, { status: 500 });
+  }
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string; branchId: string }> },
