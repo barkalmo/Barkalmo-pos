@@ -1,16 +1,22 @@
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum RecordStatus {
   ACTIVE
   INACTIVE
   ARCHIVED
+}
+
+enum OrganizationApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum SaleStatus {
@@ -68,9 +74,36 @@ model User {
   memberships   Membership[]
   auditEvents   AuditEvent[]
   stockMovements InventoryMovement[] @relation("InventoryMovementActor")
+  sessions      AuthSession[]
+  sentEmployeeInvitations EmployeeInvitation[] @relation("EmployeeInvitationSender")
+  platformAdminGrant PlatformAdminGrant?
+  reviewedOrganizationApplications OrganizationApplication[] @relation("OrganizationApplicationReviewer")
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
+}
+
+model AuthSession {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastSeenAt DateTime?
+  userAgent  String?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model AuthAttempt {
+  emailHash       String   @id
+  failures        Int      @default(0)
+  windowStartedAt DateTime @default(now())
+  blockedUntil    DateTime?
+  updatedAt       DateTime @updatedAt
+  @@index([blockedUntil])
 }
 
 model Organization {
@@ -82,9 +115,11 @@ model Organization {
   products           Product[]
   productCodes       ProductBarcode[]
   memberships        Membership[]
+  employeeInvitations EmployeeInvitation[]
   roles              Role[]
   auditEvents        AuditEvent[]
   inventoryMovements InventoryMovement[]
+  application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 }
@@ -119,6 +154,7 @@ model Role {
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   permissions    RolePermission[]
   memberships    MembershipRole[]
+  invitationRoles EmployeeInvitationRole[]
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   @@unique([organizationId, key])
@@ -178,6 +214,7 @@ model Branch {
   inventoryMovements InventoryMovement[]
   sales              Sale[]
   memberships        MembershipBranch[]
+  employeeInvitations EmployeeInvitation[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -315,4 +352,71 @@ model Payment {
   sale      Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
   createdAt DateTime      @default(now())
   @@index([saleId])
+}
+
+
+model EmployeeInvitation {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  invitedById    String
+  email          String
+  displayName    String
+  tokenHash      String   @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  invitedBy      User         @relation("EmployeeInvitationSender", fields: [invitedById], references: [id], onDelete: Restrict)
+  roles          EmployeeInvitationRole[]
+  createdAt      DateTime @default(now())
+  @@index([organizationId, branchId, createdAt])
+  @@index([email, expiresAt])
+  @@index([expiresAt])
+}
+
+model EmployeeInvitationRole {
+  id           String @id @default(cuid())
+  invitationId String
+  roleId       String
+  invitation   EmployeeInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  role         Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  @@unique([invitationId, roleId])
+  @@index([roleId])
+}
+
+
+model PlatformAdminGrant {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  grantedAt DateTime @default(now())
+  revokedAt DateTime?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([revokedAt])
+}
+
+model OrganizationApplication {
+  id              String                        @id @default(cuid())
+  organizationName String
+  requestedSlug   String
+  businessType    String
+  contactName     String
+  contactEmail    String
+  contactPhone    String?
+  country         String
+  firstBranchName String
+  notes           String?
+  status          OrganizationApplicationStatus @default(PENDING)
+  organizationId  String?                       @unique
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNote      String?
+  createdAt       DateTime                      @default(now())
+  updatedAt       DateTime                      @updatedAt
+  reviewedBy      User?                         @relation("OrganizationApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  organization    Organization?                 @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  @@index([status, createdAt])
+  @@index([contactEmail, createdAt])
 }

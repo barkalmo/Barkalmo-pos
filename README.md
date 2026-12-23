@@ -47,3 +47,10 @@ The repository contains the application/design foundation, module registry and m
 ## Important security note
 
 Authentication, tenant enforcement, role enforcement, payment integrations, offline synchronization and production security controls must be implemented and verified before live business use. Never commit secrets or payment credentials. See [docs/SECURITY_AND_TENANCY.md](docs/SECURITY_AND_TENANCY.md).
+
+
+## Business onboarding
+
+Businesses can request a Barkalmo Cloud POS workspace at `/get-started`. Applications are reviewed by a separately privileged platform administrator before the organisation and first branch are provisioned. Approval links an existing account or issues a one-time owner invitation. This is an application and provisioning foundation, not yet a self-service paid subscription flow; billing, automated email, applicant status notifications and public-launch abuse controls remain pending.
+
+Organisation onboarding foundation: public applications are reviewed by a privileged Barkalmo platform operator before tenant provisioning. Billing and automatic email remain separate pending capabilities.

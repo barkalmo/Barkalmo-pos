@@ -46,7 +46,7 @@ export default function Home() {
       <main className="main-area" id="overview">
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-divider">/</span><strong>Overview</strong></div>
-          <div className="topbar-actions"><span className="environment-tag"><i /> CLOUD WORKSPACE</span><button className="icon-button" aria-label="Notifications">♧<i className="notification-dot" /></button><span className="topbar-avatar">A</span></div>
+          <div className="topbar-actions"><a className="business-apply-link" href="/get-started">For businesses · Get started ↗</a><span className="environment-tag"><i /> CLOUD WORKSPACE</span><button className="icon-button" aria-label="Notifications">♧<i className="notification-dot" /></button><span className="topbar-avatar">A</span></div>
         </header>
 
         <div className="page-content">
