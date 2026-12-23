@@ -42,7 +42,7 @@ export default function Home() {
           ))}
           <span className="nav-caption nav-caption-spaced">GROW & MANAGE</span>
           {operations.slice(7).map((item) => (
-            <div className="nav-link muted-link" key={item.name}><span className="nav-icon">{item.icon}</span>{item.name}</div>
+            <a className="nav-link muted-link" href={`/workspace/${item.slug}`} key={item.name}><span className="nav-icon">{item.icon}</span>{item.name}</a>
           ))}
         </nav>
 
