@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { requirePlatformAdmin, PlatformAdminError } from "@/lib/auth/platform-admin";
 import { OrganizationApplicationsAdmin } from "@/components/platform/organization-applications-admin";
 
@@ -13,7 +14,7 @@ export default async function PlatformOrganizationApplicationsPage() {
       <main className="platform-applications">
         <h1>Platform access restricted</h1>
         <p>This area is available only to authorised Barkalmo platform administrators.</p>
-        <a href="/">Return to workspace</a>
+        <Link href="/">Return to workspace</Link>
       </main>
     );
   }
