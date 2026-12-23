@@ -1,0 +1,136 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+type Role = { id: string; key: string; name: string; description: string | null; isDefault: boolean; permissions: { code: string; description: string }[] };
+type Employee = { membershipId: string; user: { id: string; email: string; displayName: string; status: string }; startsAt: string; expiresAt: string | null; roles: { id: string; key: string; name: string }[] };
+type Invitation = { id: string; email: string; displayName: string; createdAt: string; expiresAt: string; acceptedAt: string | null; revokedAt: string | null; status: string; roles: { id: string; key: string; name: string }[] };
+
+export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
+  const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/employees`, [organizationSlug, branchId]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [canInvite, setCanInvite] = useState(false);
+  const [canAssign, setCanAssign] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const [employeeResponse, invitationResponse, roleResponse] = await Promise.all([
+        fetch(base, { cache: "no-store" }),
+        fetch(`${base}/invitations`, { cache: "no-store" }),
+        fetch(`${base}/roles`, { cache: "no-store" }),
+      ]);
+      const employeeData = await employeeResponse.json();
+      if (!employeeResponse.ok) throw new Error(employeeData.error || "Could not load employee roster");
+      setEmployees(employeeData.employees || []);
+      if (invitationResponse.ok) {
+        const data = await invitationResponse.json();
+        setInvitations(data.invitations || []);
+      } else if (invitationResponse.status !== 403) {
+        const data = await invitationResponse.json();
+        throw new Error(data.error || "Could not load invitations");
+      } else setInvitations([]);
+      if (roleResponse.ok) {
+        const data = await roleResponse.json();
+        setRoles(data.roles || []);
+        setCanInvite(Boolean(data.capabilities?.canInvite));
+        setCanAssign(Boolean(data.capabilities?.canAssign));
+      } else if (roleResponse.status === 403) {
+        setRoles([]); setCanInvite(false); setCanAssign(false);
+      } else {
+        const data = await roleResponse.json();
+        throw new Error(data.error || "Could not load roles");
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load employee administration");
+    } finally { setLoading(false); }
+  }, [base]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function createInvitation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice(""); setInviteUrl("");
+    try {
+      const response = await fetch(`${base}/invitations`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: name, email, roleIds: selectedRoles }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Invitation could not be created");
+      setInviteUrl(data.inviteUrl);
+      setName(""); setEmail(""); setSelectedRoles([]);
+      setNotice("Invitation created. Copy the private link and deliver it securely to the employee.");
+      await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Invitation failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function revokeInvitation(id: string) {
+    if (!window.confirm("Revoke this pending invitation? The link will stop working.")) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${base}/invitations/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Invitation could not be revoked");
+      setNotice("Invitation revoked."); await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not revoke invitation"); }
+    finally { setBusy(false); }
+  }
+
+  async function changeRole(membershipId: string, roleId: string, action: "add" | "remove") {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(action === "add" ? base : `${base}/${encodeURIComponent(membershipId)}/roles/${encodeURIComponent(roleId)}`, {
+        method: action === "add" ? "POST" : "DELETE",
+        headers: action === "add" ? { "Content-Type": "application/json" } : undefined,
+        body: action === "add" ? JSON.stringify({ membershipId, roleId }) : undefined,
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Role update failed");
+      setNotice(action === "add" ? "Role assigned." : "Role removed."); await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Role update failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function copyLink() {
+    try { await navigator.clipboard.writeText(inviteUrl); setNotice("Invitation link copied."); }
+    catch { setError("Clipboard access was blocked. Select and copy the link manually."); }
+  }
+
+  return (
+    <main className="employee-admin">
+      <header className="employee-admin-header">
+        <div><a href="/" className="employee-back">← Workspace overview</a><p className="employee-eyebrow">PEOPLE & ACCESS</p><h1>Employee administration</h1><p>Manage branch staff, organization roles and secure onboarding.</p></div>
+        <button type="button" className="employee-refresh" onClick={() => void load()} disabled={loading || busy}>↻ Refresh</button>
+      </header>
+      {error && <div className="employee-alert employee-alert-error" role="alert">{error}</div>}
+      {notice && <div className="employee-alert employee-alert-success" role="status">{notice}</div>}
+      {inviteUrl && <section className="employee-invite-link"><div><strong>Private invitation link</strong><p>This link grants account setup for the invited email and expires in 48 hours. Anyone holding it may attempt acceptance; share it privately.</p></div><div className="employee-link-row"><input aria-label="Invitation link" readOnly value={inviteUrl} /><button type="button" onClick={() => void copyLink()}>Copy link</button></div></section>}
+      <div className="employee-admin-grid">
+        <section className="employee-panel employee-roster">
+          <div className="employee-panel-heading"><div><span className="employee-eyebrow">BRANCH TEAM</span><h2>Employees <span>{employees.length}</span></h2></div></div>
+          {loading ? <p className="employee-muted">Loading employee records…</p> : employees.length === 0 ? <p className="employee-empty">No active employees are assigned to this branch yet.</p> : <div className="employee-table-wrap"><table><thead><tr><th>Employee</th><th>Assigned roles</th><th>Manage role</th></tr></thead><tbody>{employees.map((employee) => <tr key={employee.membershipId}><td><strong>{employee.user.displayName}</strong><small>{employee.user.email}</small><small>{employee.user.status.toLowerCase()}</small></td><td><div className="employee-role-chips">{employee.roles.map((role) => <span key={role.id}>{role.name}{canAssign && <button type="button" aria-label={`Remove ${role.name}`} disabled={busy} onClick={() => void changeRole(employee.membershipId, role.id, "remove")}>×</button>}</span>)}</div></td><td>{canAssign ? <select aria-label={`Assign role to ${employee.user.displayName}`} value="" disabled={busy || roles.length === 0} onChange={(event) => { if (event.target.value) void changeRole(employee.membershipId, event.target.value, "add"); }}><option value="">Add a role…</option>{roles.filter((role) => !employee.roles.some((assigned) => assigned.id === role.id)).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select> : <span className="employee-muted">View only</span>}</td></tr>)}</tbody></table></div>}
+        </section>
+        <section className="employee-panel employee-invite-panel">
+          <span className="employee-eyebrow">ONBOARDING</span><h2>Invite an employee</h2><p className="employee-muted">Create a time-limited invitation and assign the initial organization roles.</p>
+          {canInvite ? <form onSubmit={createInvitation} className="employee-invite-form"><label>Full name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="Employee full name" /></label><label>Email address<input required type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" /></label><fieldset><legend>Initial roles</legend>{roles.map((role) => <label className="employee-role-option" key={role.id}><input type="checkbox" checked={selectedRoles.includes(role.id)} onChange={(event) => setSelectedRoles((current) => event.target.checked ? [...current, role.id] : current.filter((id) => id !== role.id))} /><span><strong>{role.name}</strong><small>{role.description || role.permissions.length + " permissions"}</small></span></label>)}{roles.length === 0 && <p className="employee-muted">No roles are configured for this organization yet.</p>}</fieldset><button className="employee-primary" type="submit" disabled={busy || !name.trim() || !email.trim() || selectedRoles.length === 0}>{busy ? "Working…" : "Create invitation"}</button></form> : <p className="employee-permission-note">Your account does not currently have the employee invitation permission.</p>}
+        </section>
+      </div>
+      <section className="employee-panel employee-invitations">
+        <div className="employee-panel-heading"><div><span className="employee-eyebrow">ACCESS REQUESTS</span><h2>Invitations <span>{invitations.filter((item) => item.status === "pending").length} pending</span></h2></div></div>
+        {invitations.length === 0 ? <p className="employee-empty">No invitations have been created for this branch.</p> : <div className="employee-table-wrap"><table><thead><tr><th>Invitee</th><th>Roles</th><th>Expires</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td><strong>{invitation.displayName}</strong><small>{invitation.email}</small></td><td>{invitation.roles.map((role) => role.name).join(", ")}</td><td>{new Date(invitation.expiresAt).toLocaleString()}</td><td><span className={`employee-status employee-status-${invitation.status}`}>{invitation.status}</span></td><td>{canInvite && invitation.status === "pending" && <button type="button" className="employee-danger-link" disabled={busy} onClick={() => void revokeInvitation(invitation.id)}>Revoke</button>}</td></tr>)}</tbody></table></div>}
+      </section>
+      <p className="employee-footnote">Role changes and invitation actions are permission-checked by the server and recorded in the organization audit trail. Email delivery and email ownership verification are not yet connected.</p>
+    </main>
+  );
+}
