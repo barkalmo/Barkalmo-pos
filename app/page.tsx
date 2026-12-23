@@ -1,14 +1,14 @@
 const operations = [
-  { icon: "▣", name: "Point of sale", detail: "Fast checkout and receipts", tone: "mint" },
-  { icon: "◇", name: "Products", detail: "Catalogue, variants and pricing", tone: "blue" },
-  { icon: "▤", name: "Inventory", detail: "Stock levels and movements", tone: "amber" },
-  { icon: "↗", name: "Sales", detail: "Orders, payments and refunds", tone: "violet" },
-  { icon: "◎", name: "Customers", detail: "Customer profiles and history", tone: "rose" },
-  { icon: "♙", name: "Employees", detail: "Team access and roles", tone: "blue" },
-  { icon: "⇄", name: "Purchasing", detail: "Suppliers and purchase orders", tone: "amber" },
-  { icon: "⌂", name: "Online store", detail: "Your digital sales channel", tone: "mint" },
-  { icon: "▥", name: "Reports", detail: "Insights across your business", tone: "violet" },
-  { icon: "⚙", name: "Settings", detail: "Branches and workspace setup", tone: "slate" },
+  { icon: "▣", name: "Point of sale", slug: "pos", detail: "Fast checkout and receipts", tone: "mint" },
+  { icon: "◇", name: "Products", slug: "products", detail: "Catalogue, variants and pricing", tone: "blue" },
+  { icon: "▤", name: "Inventory", slug: "inventory", detail: "Stock levels and movements", tone: "amber" },
+  { icon: "↗", name: "Sales", slug: "sales", detail: "Orders, payments and refunds", tone: "violet" },
+  { icon: "◎", name: "Customers", slug: "customers", detail: "Customer profiles and history", tone: "rose" },
+  { icon: "♙", name: "Employees", slug: "employees", detail: "Team access and roles", tone: "blue" },
+  { icon: "⇄", name: "Purchasing", slug: "purchasing", detail: "Suppliers and purchase orders", tone: "amber" },
+  { icon: "⌂", name: "Online store", slug: "online-store", detail: "Your digital sales channel", tone: "mint" },
+  { icon: "▥", name: "Reports", slug: "reports", detail: "Insights across your business", tone: "violet" },
+  { icon: "⚙", name: "Settings", slug: "settings", detail: "Branches and workspace setup", tone: "slate" },
 ];
 
 const metrics = [
@@ -38,7 +38,7 @@ export default function Home() {
           <a className="nav-link selected" href="#overview"><span className="nav-icon">▦</span>Overview</a>
           <span className="nav-caption nav-caption-spaced">OPERATIONS</span>
           {operations.slice(0, 7).map((item) => (
-            <div className="nav-link muted-link" key={item.name}><span className="nav-icon">{item.icon}</span>{item.name}</div>
+            <a className="nav-link muted-link" href={`/workspace/${item.slug}`} key={item.name}><span className="nav-icon">{item.icon}</span>{item.name}</a>
           ))}
           <span className="nav-caption nav-caption-spaced">GROW & MANAGE</span>
           {operations.slice(7).map((item) => (
@@ -104,11 +104,11 @@ export default function Home() {
             <div className="section-title-row"><div><span className="eyebrow">BUILT FOR EVERYDAY BUSINESS</span><h2>Explore your workspace</h2><p>Everything you need to run and grow your business.</p></div><span className="module-count">10 MODULES</span></div>
             <div className="module-grid">
               {operations.map((item) => (
-                <article className="module-card" key={item.name}>
+                <a className="module-card" href={`/workspace/${item.slug}`} key={item.name}>
                   <span className={`module-icon ${item.tone}`}>{item.icon}</span>
                   <span className="module-arrow">↗</span>
                   <h3>{item.name}</h3><p>{item.detail}</p>
-                </article>
+                </a>
               ))}
             </div>
           </section>
