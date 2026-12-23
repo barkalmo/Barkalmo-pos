@@ -15,6 +15,8 @@ This document distinguishes committed code from agreed scope that is not yet imp
 - Session create/inspect/revoke HTTP endpoints.
 - Server-side organization and branch context resolver.
 - Authenticated branch-scoped inventory movement HTTP endpoint.
+- Branch-scoped employee roster API requiring `employees.read`.
+- Employee role assignment/removal APIs requiring `employees.roles.assign`, validating organization and branch scope and recording audit events.
 - Product requirements, architecture, security, authentication and inventory documentation.
 
 ## UI foundation only
@@ -24,7 +26,8 @@ The dashboard and module landing pages communicate the agreed product structure.
 ## Not implemented or not verified
 
 - Employee invitation, initial password provisioning, password recovery, email verification and MFA.
-- Session/device management UI and administrator provisioning workflows.
+- Employee management UI and session/device management UI.
+- Permission/role administration UI and default role/permission seeding.
 - PostgreSQL row-level security and comprehensive cross-tenant composite constraints.
 - Automated authentication, authorization, tenant-isolation, concurrency and end-to-end tests.
 - Full product, branch, employee, customer, supplier and warehouse management screens and APIs.
