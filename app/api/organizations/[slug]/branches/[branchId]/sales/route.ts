@@ -62,7 +62,7 @@ export async function POST(
   const paymentMethod = payload.paymentMethod;
   const paymentReference = typeof payload.paymentReference === "string" ? payload.paymentReference.trim() : "";
   const lines = payload.lines;
-  if (!/^POS-[A-Za-z0-9-]{12,80}$/.test(receiptNo) || !METHODS.has(paymentMethod as PaymentMethod) ||
+  if (!/^POS-[A-Za-z0-9-]{12,80}$/.test(receiptNo) || !METHODS.has(paymentMethod as PaymentMethod) || paymentMethod === "CREDIT" ||
       (paymentReference.length > 120) || !Array.isArray(lines) || lines.length < 1 || lines.length > 100) {
     return NextResponse.json({ error: "Receipt number, payment method or cart lines are invalid." }, { status: 400 });
   }
