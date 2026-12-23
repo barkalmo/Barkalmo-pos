@@ -28,56 +28,199 @@ enum PaymentMethod {
   CREDIT
 }
 
+enum ProductCodeType {
+  BARCODE
+  PLU
+  ALTERNATE
+}
+
+enum UnitOfMeasure {
+  EACH
+  KILOGRAM
+  GRAM
+  LITRE
+  MILLILITRE
+  METRE
+  CENTIMETRE
+  PACK
+  BOX
+}
+
+enum InventoryMovementType {
+  OPENING
+  RECEIPT
+  SALE
+  RETURN
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+  COUNT_VARIANCE
+}
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  displayName   String
+  passwordHash  String?
+  status        RecordStatus @default(ACTIVE)
+  emailVerified DateTime?
+  memberships   Membership[]
+  auditEvents   AuditEvent[]
+  stockMovements InventoryMovement[] @relation("InventoryMovementActor")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  @@index([status])
+}
+
 model Organization {
-  id        String         @id @default(cuid())
-  name      String
-  slug      String         @unique
-  status    RecordStatus   @default(ACTIVE)
-  branches  Branch[]
-  products  Product[]
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  id                 String              @id @default(cuid())
+  name               String
+  slug               String              @unique
+  status             RecordStatus        @default(ACTIVE)
+  branches           Branch[]
+  products           Product[]
+  productCodes       ProductBarcode[]
+  memberships        Membership[]
+  roles              Role[]
+  auditEvents        AuditEvent[]
+  inventoryMovements InventoryMovement[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+}
+
+model Membership {
+  id             String              @id @default(cuid())
+  organizationId String
+  userId         String
+  status         RecordStatus        @default(ACTIVE)
+  startsAt       DateTime            @default(now())
+  expiresAt      DateTime?
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles          MembershipRole[]
+  branches       MembershipBranch[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  @@unique([organizationId, userId])
+  @@unique([organizationId, id])
+  @@index([userId, status])
+  @@index([organizationId, status])
+  @@index([expiresAt])
+}
+
+model Role {
+  id             String           @id @default(cuid())
+  organizationId String
+  name           String
+  key            String
+  description    String?
+  isDefault      Boolean          @default(false)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  permissions    RolePermission[]
+  memberships    MembershipRole[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  @@unique([organizationId, key])
+  @@unique([organizationId, id])
+  @@index([organizationId])
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  description String
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model MembershipRole {
+  id           String     @id @default(cuid())
+  membershipId String
+  roleId       String
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+  @@unique([membershipId, roleId])
+  @@index([roleId])
+}
+
+model MembershipBranch {
+  id             String     @id @default(cuid())
+  membershipId   String
+  branchId       String
+  membership     Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  branch         Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdAt      DateTime   @default(now())
+  @@unique([membershipId, branchId])
+  @@index([branchId])
 }
 
 model Branch {
-  id          String             @id @default(cuid())
-  organizationId String
-  name        String
-  code        String
-  status      RecordStatus      @default(ACTIVE)
-  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  inventory   InventoryBalance[]
-  sales       Sale[]
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
+  id                 String              @id @default(cuid())
+  organizationId     String
+  name               String
+  code               String
+  status             RecordStatus        @default(ACTIVE)
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inventory          InventoryBalance[]
+  inventoryMovements InventoryMovement[]
+  sales              Sale[]
+  memberships        MembershipBranch[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
+  @@unique([organizationId, id])
   @@index([organizationId])
 }
 
 model Product {
-  id             String             @id @default(cuid())
-  organizationId String
-  name           String
-  sku            String
-  description    String?
-  unitPrice      Decimal            @db.Decimal(18, 2)
-  status         RecordStatus       @default(ACTIVE)
-  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  barcodes       ProductBarcode[]
-  inventory      InventoryBalance[]
-  saleLines      SaleLine[]
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  id              String             @id @default(cuid())
+  organizationId  String
+  name            String
+  sku             String
+  description     String?
+  unitPrice       Decimal            @db.Decimal(18, 2)
+  unitOfMeasure   UnitOfMeasure      @default(EACH)
+  quantityScale   Int                @default(0)
+  trackInventory  Boolean            @default(true)
+  status          RecordStatus       @default(ACTIVE)
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  codes           ProductBarcode[]
+  inventory       InventoryBalance[]
+  inventoryMoves  InventoryMovement[]
+  saleLines       SaleLine[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
   @@unique([organizationId, sku])
+  @@unique([organizationId, id])
   @@index([organizationId, status])
+  @@index([organizationId, name])
 }
 
 model ProductBarcode {
-  id        String   @id @default(cuid())
-  productId String
-  value     String   @unique
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  id             String          @id @default(cuid())
+  organizationId String
+  productId      String
+  value          String
+  type           ProductCodeType @default(BARCODE)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt      DateTime        @default(now())
+  @@unique([organizationId, value])
+  @@unique([productId, value])
+  @@index([organizationId, type])
 }
 
 model InventoryBalance {
@@ -90,6 +233,49 @@ model InventoryBalance {
   updatedAt DateTime @updatedAt
   @@unique([branchId, productId])
   @@index([productId])
+}
+
+model InventoryMovement {
+  id             String                @id @default(cuid())
+  organizationId String
+  branchId       String
+  productId      String
+  actorUserId    String?
+  type           InventoryMovementType
+  quantity       Decimal               @db.Decimal(18, 3)
+  unitCost       Decimal?              @db.Decimal(18, 2)
+  referenceType  String?
+  referenceId    String?
+  idempotencyKey String?
+  note           String?
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product        Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+  actor          User?                 @relation("InventoryMovementActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime              @default(now())
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, branchId, createdAt])
+  @@index([organizationId, productId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model AuditEvent {
+  id             String       @id @default(cuid())
+  organizationId String
+  branchId       String?
+  actorUserId    String?
+  action         String
+  entityType     String
+  entityId       String?
+  requestId      String?
+  metadata       Json?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  @@index([organizationId, createdAt])
+  @@index([organizationId, branchId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
 }
 
 model Sale {
