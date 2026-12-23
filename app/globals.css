@@ -394,3 +394,6 @@ a { color: inherit; text-decoration: none; }
 .platform-owner-link input { flex:1; min-width:0; border:1px solid #dce7df; border-radius:8px; padding:9px; font-size:10px; }
 .platform-boundary { margin-top:20px; color:#929d95; font-size:10px; line-height:1.6; }
 @media(max-width:700px) { .application-two-col { grid-template-columns:1fr; } .application-intro { margin-top:38px; } .application-benefits { align-items:flex-start; flex-direction:column; max-width:280px; margin:20px auto; text-align:left; } .platform-application-details { grid-template-columns:1fr 1fr; } .platform-application-details>div:last-child { grid-column:1/-1; } .platform-review { align-items:stretch; flex-direction:column; } .platform-review>div { justify-content:flex-end; } .platform-applications-header { align-items:flex-start; } .platform-owner-link>div { flex-direction:column; } }
+
+.business-apply-link { color:#477557; font-size:10px; font-weight:800; text-decoration:none; white-space:nowrap; }
+@media(max-width:800px) { .business-apply-link { display:none; } }
