@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 type Application = {
   id: string; organizationName: string; requestedSlug: string; businessType: string;
@@ -20,7 +21,7 @@ export function OrganizationApplicationsAdmin() {
   const [notes, setNotes] = useState<Record<string,string>>({});
 
   const load = useCallback(async () => {
-    setLoading(true); setError("");
+    setError("");
     try {
       const response = await fetch(`/api/platform/organization-applications?status=${filter}`, { cache: "no-store" });
       const data = await response.json();
@@ -29,7 +30,7 @@ export function OrganizationApplicationsAdmin() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load applications."); }
     finally { setLoading(false); }
   }, [filter]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
   async function review(item: Application, decision: "APPROVE" | "REJECT") {
     const prompt = decision === "APPROVE"
@@ -59,7 +60,7 @@ export function OrganizationApplicationsAdmin() {
   }
 
   return <main className="platform-applications">
-    <header className="platform-applications-header"><div><a href="/" className="platform-back">← Workspace</a><span className="platform-kicker">BARKALMO PLATFORM OPERATIONS</span><h1>Organisation applications</h1><p>Review businesses requesting a Barkalmo Cloud POS workspace.</p></div><button type="button" onClick={() => void load()} disabled={loading}>↻ Refresh</button></header>
+    <header className="platform-applications-header"><div><Link href="/" className="platform-back">← Workspace</Link><span className="platform-kicker">BARKALMO PLATFORM OPERATIONS</span><h1>Organisation applications</h1><p>Review businesses requesting a Barkalmo Cloud POS workspace.</p></div><button type="button" onClick={() => { setLoading(true); void load(); }} disabled={loading}>↻ Refresh</button></header>
     {error && <div className="platform-message platform-error" role="alert">{error}</div>}
     {notice && <div className="platform-message platform-success" role="status">{notice}</div>}
     {invitationUrl && <section className="platform-owner-link"><strong>Initial owner invitation — confidential</strong><p>This is a one-time account setup link. Share it privately with the applicant only.</p><div><input readOnly aria-label="Owner invitation link" value={invitationUrl} /><button type="button" onClick={() => void copyInvitation()}>Copy link</button></div></section>}
