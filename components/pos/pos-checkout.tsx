@@ -100,7 +100,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
         <p className={styles.receiptDate}>{new Date(receipt.createdAt).toLocaleString()}</p>
         <div className={styles.receiptLines}>{receipt.lines.map((line) => <div key={line.productId}><span>{line.name}<small>{line.quantity} × KES {money(line.unitPrice)}</small></span><strong>KES {money(line.lineTotal)}</strong></div>)}</div>
         <div className={styles.receiptTotal}><span>Total paid</span><strong>KES {money(receipt.grandTotal)}</strong></div>
-        <p className={styles.receiptFoot}>{receipt.payment.method.replaceAll("_", " ")}{receipt.payment.reference ? ` · ${receipt.payment.reference}` : ""}</p>
+        <p className={styles.receiptFoot}>{receipt.payment.method.replace(/_/g, " ")}{receipt.payment.reference ? ` · ${receipt.payment.reference}` : ""}</p>
         <button type="button" className={styles.secondary} onClick={() => setReceipt(null)}>Close receipt</button>
       </section>}
 
@@ -122,12 +122,12 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
         <aside className={styles.cartPanel}>
           <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>CURRENT TRANSACTION</span><h2>Cart <span className={styles.count}>{cart.length}</span></h2></div><button type="button" className={styles.clear} onClick={() => setCart([])} disabled={!cart.length || saving}>Clear</button></div>
           {cart.length === 0 ? <div className={styles.emptyCart}><span>＋</span><strong>Your cart is empty</strong><small>Select products from the catalogue to begin.</small></div> : <div className={styles.cartLines}>{cart.map((line) => <div className={styles.cartLine} key={line.product.id}>
-            <div className={styles.cartProduct}><strong>{line.product.name}</strong><small>KES {money(line.product.unitPrice)} / {line.product.unitOfMeasure.toLowerCase().replaceAll("_", " ")}</small></div>
+            <div className={styles.cartProduct}><strong>{line.product.name}</strong><small>KES {money(line.product.unitPrice)} / {line.product.unitOfMeasure.toLowerCase().replace(/_/g, " ")}</small></div>
             <div className={styles.lineControls}><input aria-label={`Quantity for ${line.product.name}`} type="number" min="0.001" step={1 / (10 ** line.product.quantityScale)} value={line.quantity} onChange={(e) => updateQuantity(line.product.id, e.target.value)} /><strong>KES {money(Number(line.product.unitPrice) * Number(line.quantity || 0))}</strong><button type="button" onClick={() => removeProduct(line.product.id)} aria-label={`Remove ${line.product.name}`}>×</button></div>
           </div>)}</div>}
           <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div><div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(total)}</strong></div></div>
           <div className={styles.payment}>
-            <label>Payment method<select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{METHODS.map((method) => <option key={method} value={method}>{method.replaceAll("_", " ")}</option>)}</select></label>
+            <label>Payment method<select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
             {paymentMethod !== "CASH" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
             <button type="button" className={styles.checkout} disabled={!cart.length || total <= 0 || saving} onClick={checkout}>{saving ? "Processing sale…" : `Complete sale · KES ${money(total)}`}</button>
             <p>Prices are loaded from the organization catalogue. Inventory is checked and decremented on the server during checkout.</p>
@@ -137,7 +137,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
 
       <section className={styles.history}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>TRANSACTION RECORDS</span><h2>Recent sales</h2></div><button type="button" className={styles.secondary} onClick={() => { setLoading(true); void load(); }} disabled={loading}>↻ Refresh</button></div>
-        {history.length === 0 ? <div className={styles.empty}>No completed sales are recorded for this branch yet.</div> : <div className={styles.historyTable}><table><thead><tr><th>Receipt</th><th>Date</th><th>Items</th><th>Payment</th><th>Total</th><th>Status</th></tr></thead><tbody>{history.map((sale) => <tr key={sale.id}><td className={styles.mono}>{sale.receiptNo}</td><td>{new Date(sale.createdAt).toLocaleString()}</td><td>{sale.lines.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString("en-KE")}</td><td>{sale.payments.map((payment) => payment.method.replaceAll("_", " ")).join(", ")}</td><td><strong>KES {money(sale.grandTotal)}</strong></td><td><span className={styles.status}>{sale.status}</span></td></tr>)}</tbody></table></div>}
+        {history.length === 0 ? <div className={styles.empty}>No completed sales are recorded for this branch yet.</div> : <div className={styles.historyTable}><table><thead><tr><th>Receipt</th><th>Date</th><th>Items</th><th>Payment</th><th>Total</th><th>Status</th></tr></thead><tbody>{history.map((sale) => <tr key={sale.id}><td className={styles.mono}>{sale.receiptNo}</td><td>{new Date(sale.createdAt).toLocaleString()}</td><td>{sale.lines.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString("en-KE")}</td><td>{sale.payments.map((payment) => payment.method.replace(/_/g, " ")).join(", ")}</td><td><strong>KES {money(sale.grandTotal)}</strong></td><td><span className={styles.status}>{sale.status}</span></td></tr>)}</tbody></table></div>}
       </section>
       <p className={styles.footnote}>Checkout uses server-calculated catalogue prices and a single payment per sale in this increment. Stock deductions, sale lines, payment and audit event are committed together or rolled back together. Discounts, configurable tax, split tender, refunds and offline synchronization remain future work.</p>
     </main>
