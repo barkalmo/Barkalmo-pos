@@ -23,17 +23,26 @@ This document distinguishes committed code from agreed scope that is not yet imp
 
 There is no configured email delivery provider. The invitation-creation endpoint returns a one-time invitation URL to an authorized caller for secure manual delivery. The URL is a bearer credential: treat it as confidential and send it only to the intended employee. Email verification is not implemented; accepting an invitation proves possession of the invitation link, not ownership of the email mailbox. The invitation acceptance flow does not set the user's emailVerified field.
 
+## Organisation acquisition foundation
+
+- Public business application page at `/get-started` with organisation, business type, contact, country and first-branch details.
+- Public application submission API with validation and duplicate pending-request guard.
+- Platform-admin grant model and server-side platform-admin gate. Grants are intentionally not self-service; the first trusted platform administrator must be provisioned through a controlled operator process after migration.
+- Restricted platform application queue with pending/approved/rejected filters and same-origin review action.
+- Approval transaction provisions an organisation, its first branch, an initial owner role and minimum employee/inventory permissions. It links an existing account when the applicant email already exists, or creates a one-time 48-hour owner invitation for a new account.
+- Organisation provisioning and owner-access events are written to the organisation audit trail.
+
 ## UI foundation only
 
 The dashboard and module landing pages communicate the agreed product structure. They are not operational POS screens. Summary metrics are intentionally empty and are not live business data. Employee invitation creation currently has an API, but no administrator invitation-management screen.
 
 ## Not implemented or not verified
 
-- Email delivery, email verification and account recovery.
+- Email delivery, email verification and account recovery.\n- Application spam controls beyond duplicate pending-email checks; edge/WAF rate limiting and bot protection are still required before public launch.\n- Applicant-facing application status lookup and automated application email notifications.\n- Subscription plans, billing, invoices, payment collection, trials, renewals and suspension lifecycle.\n- Platform-admin grant bootstrap automation, support access workflows and multi-admin governance.
 - Employee invitation-management and role/permission administration UI.
 - Existing-user invitation/membership linking; invitations currently reject email addresses with an existing user account.
 - MFA, session/device management UI and privileged-account controls.
-- Default role/permission seeding, including ensuring a deployed organization has the required employees.invite grant.
+- General-purpose default role/permission catalogue and organisation role-management UI. The organisation-approval transaction seeds only the initial owner permissions needed for the current onboarding foundation.
 - PostgreSQL row-level security and comprehensive cross-tenant composite constraints.
 - Automated authentication, authorization, invitation, tenant-isolation, concurrency and end-to-end tests.
 - Full product, branch, employee, customer, supplier and warehouse management screens and APIs.
