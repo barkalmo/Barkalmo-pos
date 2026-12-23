@@ -5,7 +5,9 @@ import Link from "next/link";
 import styles from "./pos-checkout.module.css";
 
 type Product = { id: string; name: string; sku: string; unitPrice: string; unitOfMeasure: string; quantityScale: number; trackInventory: boolean; branchStock: string; codes: { value: string; type: string }[] };
-type CartLine = { product: Product; quantity: string };\ntype Customer = { id: string; customerCode: string; displayName: string; phone: string | null; pointsBalance: number };\ntype LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
+type CartLine = { product: Product; quantity: string };
+type Customer = { id: string; customerCode: string; displayName: string; phone: string | null; pointsBalance: number };
+type LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
 type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
 type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
@@ -14,7 +16,11 @@ const money = (value: string | number) => Number(value).toLocaleString("en-KE", 
 
 export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
   const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}`, [organizationSlug, branchId]);
-  const [products, setProducts] = useState<Product[]>([]);\n  const [customers, setCustomers] = useState<Customer[]>([]);\n  const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram>({ enabled: false, earnPointsPerCurrency: "1", redemptionValuePerPoint: "0.01", minimumRedemptionPoints: 100 });\n  const [customerId, setCustomerId] = useState("");\n  const [redeemPoints, setRedeemPoints] = useState("0");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram>({ enabled: false, earnPointsPerCurrency: "1", redemptionValuePerPoint: "0.01", minimumRedemptionPoints: 100 });
+  const [customerId, setCustomerId] = useState("");
+  const [redeemPoints, setRedeemPoints] = useState("0");
   const [history, setHistory] = useState<SaleHistory[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [search, setSearch] = useState("");
@@ -29,14 +35,20 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const load = useCallback(async () => {
     setError("");
     try {
-      const [productResponse, salesResponse] = await Promise.all([
+      const [productResponse, salesResponse, customerResponse, programResponse] = await Promise.all([
         fetch(`${base}/products`, { cache: "no-store" }),
         fetch(`${base}/sales`, { cache: "no-store" }),
+        fetch(`${base}/customers`, { cache: "no-store" }),
+        fetch(`${base}/loyalty-program`, { cache: "no-store" }),
       ]);
-      const [productData, salesData] = await Promise.all([productResponse.json(), salesResponse.json()]);
+      const [productData, salesData, customerData, programData] = await Promise.all([
+        productResponse.json(), salesResponse.json(), customerResponse.json(), programResponse.json(),
+      ]);
       if (!productResponse.ok) throw new Error(productData.error || "Unable to load products");
       setProducts(productData.products || []);
-      if (salesResponse.ok) setHistory(salesData.sales || []);\n      if (customerResponse.ok) setCustomers(customerData.customers || []);\n      if (programResponse.ok) setLoyaltyProgram(programData.program);
+      if (salesResponse.ok) setHistory(salesData.sales || []);
+      if (customerResponse.ok) setCustomers(customerData.customers || []);
+      if (programResponse.ok) setLoyaltyProgram(programData.program);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load point of sale");
     } finally { setLoading(false); }
@@ -50,7 +62,12 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
     return products.filter((product) => [product.name, product.sku, ...product.codes.map((code) => code.value)].some((value) => value.toLowerCase().includes(needle)));
   }, [products, search]);
   const total = cart.reduce((sum, line) => sum + Number(line.product.unitPrice) * Number(line.quantity || 0), 0);
-  const cartCount = cart.reduce((sum, line) => sum + Number(line.quantity || 0), 0);\n  const selectedCustomer = customers.find((customer) => customer.id === customerId) || null;\n  const requestedPoints = Number(redeemPoints) || 0;\n  const estimatedDiscount = selectedCustomer && loyaltyProgram.enabled && requestedPoints > 0\n    ? Math.min(total, requestedPoints * Number(loyaltyProgram.redemptionValuePerPoint)) : 0;\n  const estimatedDue = Math.max(0, total - estimatedDiscount);
+  const cartCount = cart.reduce((sum, line) => sum + Number(line.quantity || 0), 0);
+  const selectedCustomer = customers.find((customer) => customer.id === customerId) || null;
+  const requestedPoints = Number(redeemPoints) || 0;
+  const estimatedDiscount = selectedCustomer && loyaltyProgram.enabled && requestedPoints > 0
+    ? Math.min(total, requestedPoints * Number(loyaltyProgram.redemptionValuePerPoint)) : 0;
+  const estimatedDue = Math.max(0, total - estimatedDiscount);
 
   function addProduct(product: Product) {
     setReceipt(null); setNotice(""); setError("");
@@ -99,7 +116,10 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
         <div className={styles.receiptTop}><div><span className={styles.eyebrow}>SALE COMPLETED</span><h2>Receipt</h2><p>{receipt.receiptNo}</p></div><button type="button" className={styles.secondary} onClick={() => window.print()}>Print receipt</button></div>
         <p className={styles.receiptDate}>{new Date(receipt.createdAt).toLocaleString()} {receipt.customer ? `· ${receipt.customer.displayName} (${receipt.customer.customerCode})` : "· Walk-in customer"}</p>
         <div className={styles.receiptLines}>{receipt.lines.map((line) => <div key={line.productId}><span>{line.name}<small>{line.quantity} × KES {money(line.unitPrice)}</small></span><strong>KES {money(line.lineTotal)}</strong></div>)}</div>
-        <div className={styles.receiptTotal}><span>Subtotal</span><strong>KES {money(receipt.subtotal)}</strong></div>\n        {receipt.loyaltyPointsRedeemed > 0 && <div className={styles.receiptTotal}><span>Loyalty discount · {receipt.loyaltyPointsRedeemed} pts</span><strong>− KES {money(receipt.loyaltyDiscount)}</strong></div>}\n        <div className={styles.receiptTotal}><span>Total paid</span><strong>KES {money(receipt.grandTotal)}</strong></div>\n        {receipt.loyalty?.pointsEarned > 0 && <p className={styles.receiptFoot}>Loyalty points earned: +{receipt.loyalty.pointsEarned}</p>}
+        <div className={styles.receiptTotal}><span>Subtotal</span><strong>KES {money(receipt.subtotal)}</strong></div>
+        {receipt.loyaltyPointsRedeemed > 0 && <div className={styles.receiptTotal}><span>Loyalty discount · {receipt.loyaltyPointsRedeemed} pts</span><strong>− KES {money(receipt.loyaltyDiscount)}</strong></div>}
+        <div className={styles.receiptTotal}><span>Total paid</span><strong>KES {money(receipt.grandTotal)}</strong></div>
+        {receipt.loyalty?.pointsEarned > 0 && <p className={styles.receiptFoot}>Loyalty points earned: +{receipt.loyalty.pointsEarned}</p>}
         <p className={styles.receiptFoot}>{receipt.payment.method.replace(/_/g, " ")}{receipt.payment.reference ? ` · ${receipt.payment.reference}` : ""}</p>
         <button type="button" className={styles.secondary} onClick={() => setReceipt(null)}>Close receipt</button>
       </section>}
@@ -125,7 +145,12 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
             <div className={styles.cartProduct}><strong>{line.product.name}</strong><small>KES {money(line.product.unitPrice)} / {line.product.unitOfMeasure.toLowerCase().replace(/_/g, " ")}</small></div>
             <div className={styles.lineControls}><input aria-label={`Quantity for ${line.product.name}`} type="number" min="0.001" step={1 / (10 ** line.product.quantityScale)} value={line.quantity} onChange={(e) => updateQuantity(line.product.id, e.target.value)} /><strong>KES {money(Number(line.product.unitPrice) * Number(line.quantity || 0))}</strong><button type="button" onClick={() => removeProduct(line.product.id)} aria-label={`Remove ${line.product.name}`}>×</button></div>
           </div>)}</div>}
-          <div className={styles.payment}>\n            <label>Customer (optional)<select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>\n            {selectedCustomer && <p>{selectedCustomer.pointsBalance.toLocaleString()} loyalty points available for {selectedCustomer.displayName}.</p>}\n            {selectedCustomer && loyaltyProgram.enabled && <label>Redeem points (minimum {loyaltyProgram.minimumRedemptionPoints})<input type="number" min="0" max={selectedCustomer.pointsBalance} step="1" value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)} /><small>Estimated discount: KES {money(estimatedDiscount)}. Final eligibility is checked securely during checkout.</small></label>}\n          </div>\n          <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div>{estimatedDiscount > 0 && <div><span>Loyalty discount</span><strong>− KES {money(estimatedDiscount)}</strong></div>}<div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(estimatedDue)}</strong></div></div>
+          <div className={styles.payment}>
+            <label>Customer (optional)<select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>
+            {selectedCustomer && <p>{selectedCustomer.pointsBalance.toLocaleString()} loyalty points available for {selectedCustomer.displayName}.</p>}
+            {selectedCustomer && loyaltyProgram.enabled && <label>Redeem points (minimum {loyaltyProgram.minimumRedemptionPoints})<input type="number" min="0" max={selectedCustomer.pointsBalance} step="1" value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)} /><small>Estimated discount: KES {money(estimatedDiscount)}. Final eligibility is checked securely during checkout.</small></label>}
+          </div>
+          <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div>{estimatedDiscount > 0 && <div><span>Loyalty discount</span><strong>− KES {money(estimatedDiscount)}</strong></div>}<div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(estimatedDue)}</strong></div></div>
           <div className={styles.payment}>
             <label>Payment method<select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
             {paymentMethod !== "CASH" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
