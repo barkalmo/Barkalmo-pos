@@ -14,7 +14,8 @@ This document distinguishes committed code from agreed scope that is not yet imp
 - Server-side organization and branch context resolver.
 - Authenticated branch-scoped inventory movement endpoint.
 - Branch-scoped employee roster API and role assignment/removal APIs, with organization/branch checks and audit events.
-- Permission-gated employee invitation creation and revocation APIs. Invitation tokens are random, stored only as hashes and expire after 48 hours.
+- Permission-gated employee invitation creation, listing and revocation APIs. Invitation tokens are random, stored only as hashes and expire after 48 hours.
+- Branch employee administration UI for roster viewing, invitation creation/listing/revocation, initial role selection and employee role assignment/removal. The UI uses the authenticated branch APIs; it does not edit the role catalogue or employee status.
 - One-time invitation acceptance endpoint: validates the invitation and invited email, creates the account, branch membership and assigned roles transactionally, and starts a session.
 - Employee invitation acceptance page with password setup.
 - Product requirements, architecture, security, authentication and inventory documentation.
@@ -34,12 +35,13 @@ There is no configured email delivery provider. The invitation-creation endpoint
 
 ## UI foundation only
 
-The dashboard and module landing pages communicate the agreed product structure. They are not operational POS screens. Summary metrics are intentionally empty and are not live business data. Employee invitation creation currently has an API, but no administrator invitation-management screen.
+The dashboard and module landing pages communicate the agreed product structure. They are not operational POS screens. Summary metrics are intentionally empty and are not live business data. Employee administration now has a working branch-scoped UI for roster, invitation and role assignment workflows, subject to the documented permission seeding and database migration requirements.
 
 ## Not implemented or not verified
 
 - Email delivery, email verification and account recovery.\n- Application spam controls beyond duplicate pending-email checks; edge/WAF rate limiting and bot protection are still required before public launch.\n- Applicant-facing application status lookup and automated application email notifications.\n- Subscription plans, billing, invoices, payment collection, trials, renewals and suspension lifecycle.\n- Platform-admin grant bootstrap automation, support access workflows and multi-admin governance.
-- Employee invitation-management and role/permission administration UI.
+- Role and permission catalogue administration UI; the current employee screen assigns existing roles but does not create roles or edit permission grants.
+- Employee status changes, department/duty management, casual-worker expiry controls and branch reassignment UI.
 - Existing-user invitation/membership linking; invitations currently reject email addresses with an existing user account.
 - MFA, session/device management UI and privileged-account controls.
 - General-purpose default role/permission catalogue and organisation role-management UI. The organisation-approval transaction seeds only the initial owner permissions needed for the current onboarding foundation.
