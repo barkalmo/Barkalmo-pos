@@ -52,7 +52,15 @@ enum UnitOfMeasure {
   BOX
 }
 
-enum PurchaseOrderStatus {\n  DRAFT\n  ORDERED\n  PARTIALLY_RECEIVED\n  RECEIVED\n  CANCELLED\n}\n\nenum InventoryMovementType {
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum InventoryMovementType {
   OPENING
   RECEIPT
   SALE
