@@ -28,7 +28,9 @@ Type-check with `npm run typecheck`. Lint with `npm run lint`. Build with `npm r
 
 ## Database and runtime checks
 
-Migrations are in `prisma/migrations`. Apply them with `npm run db:migrate` only after reviewing the target database and confirming the environment. Never point a development migration at production by accident.
+Migrations are in `prisma/migrations`. Apply them manually in a reviewed environment with `npm run db:migrate`.
+
+The production start lifecycle also runs `prisma migrate deploy` through npm's `prestart` hook before `next start`. This makes the Render web-service startup apply any pending, committed migrations and fail the startup if a migration fails, rather than silently serving against an outdated schema. Keep `DATABASE_URL` configured on the service and review every migration before merging it. Do not run application instances from multiple unrelated releases against incompatible schemas.
 
 - `/api/health` is a process liveness check. It does not prove database availability.
 - `/api/ready` checks that `DATABASE_URL` is configured and PostgreSQL responds to a simple query. It returns HTTP 503 when the database is missing or unavailable.
