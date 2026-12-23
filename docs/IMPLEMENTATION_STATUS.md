@@ -4,7 +4,7 @@ This document distinguishes committed code from agreed scope that is not yet imp
 
 ## Present in the repository
 
-- Next.js 15 / React 19 / TypeScript application foundation and responsive Barkalmo dashboard.
+- Next.js 16 / React 19 / TypeScript application foundation and responsive Barkalmo dashboard.
 - Pull-request CI for Prisma generation, TypeScript checking and production build.
 - Prisma models/migrations for organizations, branches, users, memberships, roles, permissions, products, product codes, inventory, sales, payments, audit events, sessions, login attempts and employee invitations.
 - Server-side manual inventory movement service with membership, role permission and branch checks, idempotency, negative-stock protection, serializable transaction, balance update and audit event.
