@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { requireOrganizationBranchContext, OrganizationContextError } from "@/lib/auth/organization-context";
 import { recordManualInventoryMovement } from "@/lib/domain/inventory";
 
