@@ -1,8 +1,10 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
-export default function SignInPage() {
+export default function SignInPage() {\n  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +31,7 @@ export default function SignInPage() {
         return;
       }
 
-      window.location.assign("/");
+      router.push("/");
     } catch {
       setError("The sign-in service could not be reached. Please try again.");
     } finally {
@@ -40,7 +42,7 @@ export default function SignInPage() {
   return (
     <main className="auth-shell">
       <section className="auth-brand-panel">
-        <a className="auth-brand" href="/" aria-label="Barkalmo home">
+        <Link className="auth-brand" href="/" aria-label="Barkalmo home">
           <span className="brand-mark">b</span>
           <span className="brand-word">barkalmo<span className="brand-dot">.</span><small>CLOUD POS</small></span>
         </a>
