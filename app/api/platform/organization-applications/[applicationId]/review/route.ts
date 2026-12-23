@@ -92,7 +92,8 @@ export async function POST(
         select: { id: true },
       });
 
-      const existingUser = await tx.user.findUnique({ where: { email: application.contactEmail }, select: { id: true } });
+      const existingUser = await tx.user.findUnique({ where: { email: application.contactEmail }, select: { id: true, status: true } });
+      if (existingUser && existingUser.status !== "ACTIVE") throw new Error("OWNER_ACCOUNT_INACTIVE");
       let ownerAccess: "existing_account_linked" | "invitation_created";
       let invitationUrl: string | null = null;
       if (existingUser) {
@@ -158,6 +159,9 @@ export async function POST(
   } catch (error) {
     if (error instanceof Error && error.message === "ORGANIZATION_SLUG_TAKEN") {
       return NextResponse.json({ error: "That organisation workspace address is already in use. Ask the applicant to submit a different preferred address." }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === "OWNER_ACCOUNT_INACTIVE") {
+      return NextResponse.json({ error: "The applicant email belongs to an inactive account. Resolve that account before approving this organisation." }, { status: 409 });
     }
     if (error instanceof Error && error.message === "APPLICATION_ALREADY_REVIEWED") {
       return NextResponse.json({ error: "This application has already been reviewed." }, { status: 409 });
