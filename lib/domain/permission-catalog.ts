@@ -1,0 +1,28 @@
+export const PERMISSION_CATALOG = [
+  ["organization.read", "View organization settings and profile"],
+  ["organization.manage", "Manage organization settings and branding"],
+  ["branches.read", "View organization branches"],
+  ["branches.manage", "Create and manage branches"],
+  ["employees.read", "View employee and membership records"],
+  ["employees.manage", "Manage employees, memberships and assignments"],
+  ["roles.read", "View organization roles and permissions"],
+  ["roles.manage", "Manage roles and permission assignments"],
+  ["products.read", "View the organization product catalogue"],
+  ["products.manage", "Create and update products and product codes"],
+  ["inventory.read", "View branch stock and inventory movements"],
+  ["inventory.movement.create", "Record authorized inventory movements"],
+  ["sales.read", "View sales and receipts"],
+  ["sales.create", "Create and complete sales"],
+  ["sales.refund", "Approve and process sale refunds"],
+  ["purchasing.read", "View suppliers and purchase orders"],
+  ["purchasing.manage", "Manage purchasing and receiving"],
+  ["customers.read", "View customer records"],
+  ["customers.manage", "Manage customer profiles and loyalty"],
+  ["promotions.manage", "Manage discounts and promotions"],
+  ["finance.read", "View financial summaries and reconciliation"],
+  ["finance.manage", "Manage expenses and financial operations"],
+  ["reports.read", "View authorized organization reports"],
+  ["audit.read", "View organization audit events"],
+] as const;
+
+export type PermissionCode = (typeof PERMISSION_CATALOG)[number][0];
