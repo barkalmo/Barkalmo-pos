@@ -10,7 +10,9 @@ const OWNER_PERMISSIONS = [
   ["employees.roles.assign", "Assign and remove organisation employee roles."],
   ["products.read", "View the organisation product catalogue."],
   ["products.manage", "Create and update products and product codes."],
-  ["inventory.movement.create", "Record permitted inventory movements."],\n  ["purchasing.read", "View suppliers and purchase orders."],\n  ["purchasing.manage", "Manage suppliers, purchase orders and goods receiving."],
+  ["inventory.movement.create", "Record permitted inventory movements."],
+  ["purchasing.read", "View suppliers and purchase orders."],
+  ["purchasing.manage", "Manage suppliers, purchase orders and goods receiving."],
 ] as const;
 
 export async function POST(
