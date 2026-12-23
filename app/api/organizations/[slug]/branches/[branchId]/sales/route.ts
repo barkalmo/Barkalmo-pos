@@ -130,7 +130,7 @@ export async function POST(
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "sale.completed", entityType: "Sale", entityId: created.id,
-          metadata: { receiptNo, lineCount: saleLines.length, grandTotal: subtotal.toString(), paymentMethod },
+          metadata: { receiptNo, lineCount: saleLines.length, grandTotal: subtotal.toString(), paymentMethod: paymentMethod as PaymentMethod },
         },
       });
       return { ...created, lines: saleLines.map((line) => ({
