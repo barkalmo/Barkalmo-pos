@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum SaleStatus {
+  DRAFT
+  COMPLETED
+  VOIDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  MOBILE_MONEY
+  BANK_TRANSFER
+  CREDIT
+}
+
+model Organization {
+  id        String         @id @default(cuid())
+  name      String
+  slug      String         @unique
+  status    RecordStatus   @default(ACTIVE)
+  branches  Branch[]
+  products  Product[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model Branch {
+  id          String             @id @default(cuid())
+  organizationId String
+  name        String
+  code        String
+  status      RecordStatus      @default(ACTIVE)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inventory   InventoryBalance[]
+  sales       Sale[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  @@unique([organizationId, code])
+  @@index([organizationId])
+}
+
+model Product {
+  id             String             @id @default(cuid())
+  organizationId String
+  name           String
+  sku            String
+  description    String?
+  unitPrice      Decimal            @db.Decimal(18, 2)
+  status         RecordStatus       @default(ACTIVE)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  barcodes       ProductBarcode[]
+  inventory      InventoryBalance[]
+  saleLines      SaleLine[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  @@unique([organizationId, sku])
+  @@index([organizationId, status])
+}
+
+model ProductBarcode {
+  id        String   @id @default(cuid())
+  productId String
+  value     String   @unique
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model InventoryBalance {
+  id        String   @id @default(cuid())
+  branchId  String
+  productId String
+  quantity  Decimal  @default(0) @db.Decimal(18, 3)
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+  @@unique([branchId, productId])
+  @@index([productId])
+}
+
+model Sale {
+  id          String      @id @default(cuid())
+  branchId    String
+  receiptNo   String
+  status      SaleStatus  @default(DRAFT)
+  subtotal    Decimal     @db.Decimal(18, 2)
+  taxTotal    Decimal     @default(0) @db.Decimal(18, 2)
+  grandTotal  Decimal     @db.Decimal(18, 2)
+  branch      Branch      @relation(fields: [branchId], references: [id])
+  lines       SaleLine[]
+  payments    Payment[]
+  createdAt   DateTime    @default(now())
+  @@unique([branchId, receiptNo])
+  @@index([branchId, createdAt])
+}
+
+model SaleLine {
+  id        String   @id @default(cuid())
+  saleId    String
+  productId String
+  quantity  Decimal  @db.Decimal(18, 3)
+  unitPrice Decimal  @db.Decimal(18, 2)
+  lineTotal Decimal  @db.Decimal(18, 2)
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id])
+  @@index([saleId])
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  saleId    String
+  method    PaymentMethod
+  amount    Decimal       @db.Decimal(18, 2)
+  reference String?
+  sale      Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+  @@index([saleId])
+}
