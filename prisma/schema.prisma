@@ -119,6 +119,7 @@ model Organization {
   roles              Role[]
   auditEvents        AuditEvent[]
   inventoryMovements InventoryMovement[]
+  application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 }
@@ -415,6 +416,7 @@ model OrganizationApplication {
   createdAt       DateTime                      @default(now())
   updatedAt       DateTime                      @updatedAt
   reviewedBy      User?                         @relation("OrganizationApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  organization    Organization?                 @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   @@index([status, createdAt])
   @@index([contactEmail, createdAt])
 }
