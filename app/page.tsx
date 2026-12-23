@@ -1,15 +1,4 @@
-const operations = [
-  { icon: "▣", name: "Point of sale", slug: "pos", detail: "Fast checkout and receipts", tone: "mint" },
-  { icon: "◇", name: "Products", slug: "products", detail: "Catalogue, variants and pricing", tone: "blue" },
-  { icon: "▤", name: "Inventory", slug: "inventory", detail: "Stock levels and movements", tone: "amber" },
-  { icon: "↗", name: "Sales", slug: "sales", detail: "Orders, payments and refunds", tone: "violet" },
-  { icon: "◎", name: "Customers", slug: "customers", detail: "Customer profiles and history", tone: "rose" },
-  { icon: "♙", name: "Employees", slug: "employees", detail: "Team access and roles", tone: "blue" },
-  { icon: "⇄", name: "Purchasing", slug: "purchasing", detail: "Suppliers and purchase orders", tone: "amber" },
-  { icon: "⌂", name: "Online store", slug: "online-store", detail: "Your digital sales channel", tone: "mint" },
-  { icon: "▥", name: "Reports", slug: "reports", detail: "Insights across your business", tone: "violet" },
-  { icon: "⚙", name: "Settings", slug: "settings", detail: "Branches and workspace setup", tone: "slate" },
-];
+import { WORKSPACE_MODULES } from "@/lib/workspace-modules";
 
 const metrics = [
   { label: "Sales today", value: "—", note: "Connect sales to see totals", icon: "↗" },
@@ -36,13 +25,15 @@ export default function Home() {
         <nav className="side-nav" aria-label="Main navigation">
           <span className="nav-caption">WORKSPACE</span>
           <a className="nav-link selected" href="#overview"><span className="nav-icon">▦</span>Overview</a>
-          <span className="nav-caption nav-caption-spaced">OPERATIONS</span>
-          {operations.slice(0, 7).map((item) => (
-            <a className="nav-link muted-link" href={`/workspace/${item.slug}`} key={item.name}><span className="nav-icon">{item.icon}</span>{item.name}</a>
-          ))}
-          <span className="nav-caption nav-caption-spaced">GROW & MANAGE</span>
-          {operations.slice(7).map((item) => (
-            <a className="nav-link muted-link" href={`/workspace/${item.slug}`} key={item.name}><span className="nav-icon">{item.icon}</span>{item.name}</a>
+          {(["Operations", "Growth", "Management", "Platform"] as const).map((group) => (
+            <div key={group}>
+              <span className="nav-caption nav-caption-spaced">{group.toUpperCase()}</span>
+              {WORKSPACE_MODULES.filter((item) => item.group === group).map((item) => (
+                <a className="nav-link muted-link" href={`/workspace/${item.slug}`} key={item.slug}>
+                  <span className="nav-icon">{item.name.slice(0, 1)}</span>{item.name}
+                </a>
+              ))}
+            </div>
           ))}
         </nav>
 
@@ -103,11 +94,11 @@ export default function Home() {
           <section className="modules-section">
             <div className="section-title-row"><div><span className="eyebrow">BUILT FOR EVERYDAY BUSINESS</span><h2>Explore your workspace</h2><p>Everything you need to run and grow your business.</p></div><span className="module-count">10 MODULES</span></div>
             <div className="module-grid">
-              {operations.map((item) => (
-                <a className="module-card" href={`/workspace/${item.slug}`} key={item.name}>
-                  <span className={`module-icon ${item.tone}`}>{item.icon}</span>
+              {WORKSPACE_MODULES.map((item) => (
+                <a className="module-card" href={`/workspace/${item.slug}`} key={item.slug}>
+                  <span className={`module-icon ${item.group.toLowerCase()}`}>{item.name.slice(0, 1)}</span>
                   <span className="module-arrow">↗</span>
-                  <h3>{item.name}</h3><p>{item.detail}</p>
+                  <h3>{item.name}</h3><p>{item.summary}</p>
                 </a>
               ))}
             </div>
