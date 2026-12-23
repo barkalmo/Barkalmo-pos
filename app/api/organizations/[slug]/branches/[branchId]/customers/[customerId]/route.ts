@@ -23,7 +23,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       },
     });
     if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
-    const balance = await prisma.loyaltyTransaction.aggregate({ where: { organizationId: actor.organizationId, customerId }, _sum: { points: true } });\n    const pointsBalance = balance._sum.points ?? 0;
+    const balance = await prisma.loyaltyTransaction.aggregate({ where: { organizationId: actor.organizationId, customerId }, _sum: { points: true } });
+    const pointsBalance = balance._sum.points ?? 0;
     return NextResponse.json({ customer: { ...customer, createdAt: customer.createdAt.toISOString(), sales: customer.sales.map(s => ({ ...s, grandTotal: s.grandTotal.toString(), createdAt: s.createdAt.toISOString(), payments: s.payments.map(p => ({ ...p, amount: p.amount.toString() })) })), loyaltyEntries: customer.loyaltyEntries.map(entry => ({ ...entry, createdAt: entry.createdAt.toISOString() })), pointsBalance } });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
