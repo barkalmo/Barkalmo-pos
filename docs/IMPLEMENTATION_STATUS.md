@@ -6,7 +6,8 @@ This document distinguishes committed code from agreed scope that is not yet imp
 
 - Next.js 15 / React 19 / TypeScript application foundation.
 - Barkalmo forest-green theme, typography, responsive layout and dashboard design.
-- Workspace module registry and navigable module landing pages.
+- Workspace module registry and navigable module landing pages for the agreed product areas.
+- Pull-request CI workflow for Prisma generation, TypeScript checking and Next.js production build.
 - Prisma client setup.
 - Initial Prisma schema and SQL migration for organizations, branches, products, barcodes, inventory balances, sales, sale lines and payments.
 - Health endpoint.
