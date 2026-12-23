@@ -69,7 +69,7 @@ export default function Home() {
             <div className="welcome-art" aria-hidden="true">
               <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
               <div className="art-card art-card-back"><span>BUSINESS OVERVIEW</span><b>✳</b><i /><i /><i /></div>
-              <div className="art-card art-card-front"><span className="art-card-label">YOUR WORKSPACE</span><div className="art-card-logo">b<span>.</span></div><strong>Everything<br />in its place.</strong><small>BAKALMO CLOUD POS</small></div>
+              <div className="art-card art-card-front"><span className="art-card-label">YOUR WORKSPACE</span><div className="art-card-logo">b<span>.</span></div><strong>Everything<br />in its place.</strong><small>BARKALMO CLOUD POS</small></div>
               <div className="art-spark spark-one">✦</div><div className="art-spark spark-two">✧</div>
             </div>
             <div className="banner-glow" />
