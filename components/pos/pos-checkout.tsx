@@ -9,7 +9,7 @@ type CartLine = { product: Product; quantity: string };
 type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
 type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
-const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER", "CREDIT"];
+const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER"];
 const money = (value: string | number) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
@@ -46,7 +46,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) return products.filter((product) => product.status !== "ARCHIVED");
+    if (!needle) return products;
     return products.filter((product) => [product.name, product.sku, ...product.codes.map((code) => code.value)].some((value) => value.toLowerCase().includes(needle)));
   }, [products, search]);
   const total = cart.reduce((sum, line) => sum + Number(line.product.unitPrice) * Number(line.quantity || 0), 0);
