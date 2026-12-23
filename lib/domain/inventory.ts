@@ -122,6 +122,12 @@ export async function recordManualInventoryMovement(
     if (!branch) throw new Error("Branch not found in this organization");
     if (!product) throw new Error("Active inventory-tracked product not found in this organization");
 
+    const signedQuantity = INCREASING_TYPES.has(input.type)
+      ? quantity
+      : DECREASING_TYPES.has(input.type)
+        ? quantity.negated()
+        : quantity;
+
     const existing = await tx.inventoryMovement.findFirst({
       where: {
         organizationId: actor.organizationId,
@@ -133,7 +139,7 @@ export async function recordManualInventoryMovement(
         existing.branchId !== actor.branchId ||
         existing.productId !== input.productId ||
         existing.type !== input.type ||
-        !existing.quantity.equals(quantity)
+        !existing.quantity.equals(signedQuantity)
       ) {
         throw new Error("Idempotency key was already used for a different movement");
       }
