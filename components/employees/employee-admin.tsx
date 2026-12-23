@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 
 type Role = { id: string; key: string; name: string; description: string | null; isDefault: boolean; permissions: { code: string; description: string }[] };
 type Employee = { membershipId: string; user: { id: string; email: string; displayName: string; status: string }; startsAt: string; expiresAt: string | null; roles: { id: string; key: string; name: string }[] };
@@ -23,7 +24,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
-    setLoading(true); setError("");
+    setError("");
     try {
       const [employeeResponse, invitationResponse, roleResponse] = await Promise.all([
         fetch(base, { cache: "no-store" }),
@@ -56,7 +57,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
     } finally { setLoading(false); }
   }, [base]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
   async function createInvitation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice(""); setInviteUrl("");
@@ -110,8 +111,8 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
   return (
     <main className="employee-admin">
       <header className="employee-admin-header">
-        <div><a href="/" className="employee-back">← Workspace overview</a><p className="employee-eyebrow">PEOPLE & ACCESS</p><h1>Employee administration</h1><p>Manage branch staff, organization roles and secure onboarding.</p></div>
-        <button type="button" className="employee-refresh" onClick={() => void load()} disabled={loading || busy}>↻ Refresh</button>
+        <div><Link href="/" className="employee-back">← Workspace overview</Link><p className="employee-eyebrow">PEOPLE & ACCESS</p><h1>Employee administration</h1><p>Manage branch staff, organization roles and secure onboarding.</p></div>
+        <button type="button" className="employee-refresh" onClick={() => { setLoading(true); void load(); }} disabled={loading || busy}>↻ Refresh</button>
       </header>
       {error && <div className="employee-alert employee-alert-error" role="alert">{error}</div>}
       {notice && <div className="employee-alert employee-alert-success" role="status">{notice}</div>}
