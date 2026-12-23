@@ -21,6 +21,16 @@ export async function POST(
     if (error instanceof PlatformAdminError) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json({ error: "Unable to verify platform access." }, { status: 500 });
   }
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).origin !== request.nextUrl.origin) {
+        return NextResponse.json({ error: "Request origin not allowed." }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "Request origin not allowed." }, { status: 403 });
+    }
+  }
   const { applicationId } = await params;
   let body: unknown;
   try { body = await request.json(); }
