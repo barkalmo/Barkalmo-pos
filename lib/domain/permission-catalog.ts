@@ -11,6 +11,8 @@ export const PERMISSION_CATALOG = [
   ["products.manage", "Create and update products and product codes"],
   ["inventory.read", "View branch stock and inventory movements"],
   ["inventory.movement.create", "Record authorized inventory movements"],
+  ["purchasing.read", "View suppliers and purchase orders"],
+  ["purchasing.manage", "Manage suppliers, purchase orders and receiving"],
   ["sales.read", "View sales and receipts"],
   ["sales.create", "Create and complete sales"],
   ["sales.refund", "Approve and process sale refunds"],
