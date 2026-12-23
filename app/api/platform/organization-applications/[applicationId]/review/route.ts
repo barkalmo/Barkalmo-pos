@@ -121,9 +121,11 @@ export async function POST(
             organizationId: organization.id, branchId: branch.id, invitedById: actor.userId,
             email: application.contactEmail, displayName: application.contactName,
             tokenHash, expiresAt,
-            roles: { create: { roleId: ownerRole.id } },
           },
           select: { id: true },
+        });
+        await tx.employeeInvitationRole.create({
+          data: { invitationId: invitation.id, roleId: ownerRole.id },
         });
         ownerAccess = "invitation_created";
         invitationUrl = invitation.id;
