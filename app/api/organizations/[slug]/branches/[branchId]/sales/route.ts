@@ -16,7 +16,7 @@ function errorResponse(error: unknown, fallback: string) {
   if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") return NextResponse.json({ error: "Receipt number already exists. Refresh the checkout and retry." }, { status: 409 });
-    if (error.code === "P2034") return NextResponse.json({ error: "Stock or sales data changed during checkout. Refresh and retry." }, { status: 409 });
+    if (error.code === "P2034") return NextResponse.json({ error: "Stock or loyalty balances changed during checkout. Refresh and retry." }, { status: 409 });
   }
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
@@ -34,13 +34,16 @@ export async function GET(
       orderBy: { createdAt: "desc" },
       take: 50,
       select: {
-        id: true, receiptNo: true, status: true, subtotal: true, taxTotal: true, grandTotal: true, loyaltyDiscount: true, loyaltyPointsRedeemed: true, createdAt: true, customer: { select: { customerCode: true, displayName: true } },
+        id: true, receiptNo: true, status: true, subtotal: true, taxTotal: true, grandTotal: true,
+        loyaltyDiscount: true, loyaltyPointsRedeemed: true, createdAt: true,
+        customer: { select: { customerCode: true, displayName: true } },
         lines: { select: { quantity: true, unitPrice: true, lineTotal: true, product: { select: { name: true, sku: true } } } },
         payments: { select: { method: true, amount: true, reference: true } },
       },
     });
     return NextResponse.json({ sales: sales.map((sale) => ({
-      ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(), grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(),
+      ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
+      grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(),
       createdAt: sale.createdAt.toISOString(),
       lines: sale.lines.map((line) => ({ ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString() })),
       payments: sale.payments.map((payment) => ({ ...payment, amount: payment.amount.toString() })),
@@ -60,11 +63,16 @@ export async function POST(
   const payload = body as Record<string, unknown>;
   const receiptNo = typeof payload.receiptNo === "string" ? payload.receiptNo.trim() : "";
   const paymentMethod = payload.paymentMethod;
-  const paymentReference = typeof payload.paymentReference === "string" ? payload.paymentReference.trim() : "";\n  const customerId = typeof payload.customerId === "string" && payload.customerId.trim() ? payload.customerId.trim() : null;\n  const redeemPoints = payload.redeemPoints === undefined ? 0 : payload.redeemPoints;
+  const paymentReference = typeof payload.paymentReference === "string" ? payload.paymentReference.trim() : "";
+  const customerId = typeof payload.customerId === "string" && payload.customerId.trim() ? payload.customerId.trim() : null;
+  const redeemPoints = payload.redeemPoints === undefined ? 0 : payload.redeemPoints;
   const lines = payload.lines;
   if (!/^POS-[A-Za-z0-9-]{12,80}$/.test(receiptNo) || !METHODS.has(paymentMethod as PaymentMethod) || paymentMethod === "CREDIT" ||
-      (paymentReference.length > 120) || (payload.customerId !== undefined && payload.customerId !== null && typeof payload.customerId !== "string") || !Number.isInteger(redeemPoints) || Number(redeemPoints) < 0 || Number(redeemPoints) > 10000000 || !Array.isArray(lines) || lines.length < 1 || lines.length > 100) {
-    return NextResponse.json({ error: "Receipt number, payment method or cart lines are invalid." }, { status: 400 });
+      paymentReference.length > 120 ||
+      (payload.customerId !== undefined && payload.customerId !== null && typeof payload.customerId !== "string") ||
+      !Number.isInteger(redeemPoints) || Number(redeemPoints) < 0 || Number(redeemPoints) > 10000000 ||
+      !Array.isArray(lines) || lines.length < 1 || lines.length > 100) {
+    return NextResponse.json({ error: "Receipt number, payment method, customer or cart lines are invalid." }, { status: 400 });
   }
   const quantities = new Map<string, Prisma.Decimal>();
   for (const item of lines) {
@@ -82,7 +90,6 @@ export async function POST(
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "sales.create")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-
     const sale = await prisma.$transaction(async (tx) => {
       const products = await tx.product.findMany({
         where: { organizationId: actor.organizationId, id: { in: [...quantities.keys()] }, status: "ACTIVE" },
@@ -93,16 +100,40 @@ export async function POST(
       const saleLines = [...quantities.entries()].map(([productId, quantity]) => {
         const product = byId.get(productId)!;
         if (quantity.decimalPlaces() > product.quantityScale) throw new Error(`Quantity precision for ${product.name} exceeds its configured unit precision.`);
-        const unitPrice = product.unitPrice;
-        return { productId, quantity, unitPrice, lineTotal: quantity.mul(unitPrice).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP), product };
+        return { productId, quantity, unitPrice: product.unitPrice, lineTotal: quantity.mul(product.unitPrice).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP), product };
       });
       const subtotal = saleLines.reduce((sum, line) => sum.plus(line.lineTotal), new Prisma.Decimal(0)).toDecimalPlaces(2);
       if (!subtotal.isPositive()) throw new Error("Sale total must be greater than zero.");
 
+      const customer = customerId ? await tx.customer.findFirst({
+        where: { id: customerId, organizationId: actor.organizationId, status: "ACTIVE" },
+        select: { id: true, customerCode: true, displayName: true },
+      }) : null;
+      if (customerId && !customer) throw new Error("CUSTOMER_NOT_FOUND");
+      const program = customer ? await tx.loyaltyProgram.findUnique({
+        where: { organizationId: actor.organizationId },
+        select: { enabled: true, earnPointsPerCurrency: true, redemptionValuePerPoint: true, minimumRedemptionPoints: true },
+      }) : null;
+
+      const pointsRedeemed = Number(redeemPoints);
+      let loyaltyDiscount = new Prisma.Decimal(0);
+      if (pointsRedeemed > 0) {
+        if (!customer || !program?.enabled) throw new Error("LOYALTY_REDEMPTION_UNAVAILABLE");
+        if (pointsRedeemed < program.minimumRedemptionPoints) throw new Error("LOYALTY_MINIMUM_NOT_MET");
+        const balance = await tx.loyaltyTransaction.aggregate({
+          where: { organizationId: actor.organizationId, customerId: customer.id },
+          _sum: { points: true },
+        });
+        if ((balance._sum.points ?? 0) < pointsRedeemed) throw new Error("INSUFFICIENT_LOYALTY_POINTS");
+        loyaltyDiscount = new Prisma.Decimal(pointsRedeemed).mul(program.redemptionValuePerPoint).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        if (!loyaltyDiscount.isPositive() || loyaltyDiscount.greaterThanOrEqualTo(subtotal)) throw new Error("LOYALTY_DISCOUNT_EXCEEDS_SALE");
+      }
+      const grandTotal = subtotal.minus(loyaltyDiscount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
       const created = await tx.sale.create({
         data: {
-          branchId: actor.branchId, receiptNo, status: "COMPLETED",
-          subtotal, taxTotal: new Prisma.Decimal(0), grandTotal: subtotal,
+          branchId: actor.branchId, receiptNo, status: "COMPLETED", customerId,
+          subtotal, taxTotal: new Prisma.Decimal(0), grandTotal, loyaltyDiscount, loyaltyPointsRedeemed: pointsRedeemed,
           lines: { create: saleLines.map((line) => ({ productId: line.productId, quantity: line.quantity, unitPrice: line.unitPrice, lineTotal: line.lineTotal })) },
           payments: { create: { method: paymentMethod as PaymentMethod, amount: grandTotal, reference: paymentReference || null } },
         },
@@ -126,25 +157,24 @@ export async function POST(
         });
       }
 
-      if (customer && pointsToRedeem > 0) {
+      if (customer && pointsRedeemed > 0) {
         await tx.loyaltyTransaction.create({
           data: {
             organizationId: actor.organizationId, customerId: customer.id, saleId: created.id,
-            type: "REDEEM", points: -pointsToRedeem,
-            note: `Redeemed ${pointsToRedeem} points for KES ${loyaltyDiscount.toFixed(2)}`,
+            type: "REDEEM", points: -pointsRedeemed,
+            note: `Redeemed ${pointsRedeemed} points for KES ${loyaltyDiscount.toFixed(2)}`,
             idempotencyKey: `SALE:${created.id}:REDEEM`,
           },
         });
       }
-      const earnedPoints = customer && loyaltyProgram?.enabled
-        ? grandTotal.mul(loyaltyProgram.earnPointsPerCurrency).toDecimalPlaces(0, Prisma.Decimal.ROUND_FLOOR).toNumber()
+      const pointsEarned = customer && program?.enabled
+        ? grandTotal.mul(program.earnPointsPerCurrency).toDecimalPlaces(0, Prisma.Decimal.ROUND_FLOOR).toNumber()
         : 0;
-      if (customer && earnedPoints > 0) {
+      if (customer && pointsEarned > 0) {
         await tx.loyaltyTransaction.create({
           data: {
             organizationId: actor.organizationId, customerId: customer.id, saleId: created.id,
-            type: "EARN", points: earnedPoints,
-            note: `Earned on receipt ${receiptNo}`,
+            type: "EARN", points: pointsEarned, note: `Earned on receipt ${receiptNo}`,
             idempotencyKey: `SALE:${created.id}:EARN`,
           },
         });
@@ -154,20 +184,37 @@ export async function POST(
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "sale.completed", entityType: "Sale", entityId: created.id,
-          metadata: { receiptNo, lineCount: saleLines.length, grandTotal: grandTotal.toString(), paymentMethod, customerId, loyaltyDiscount: loyaltyDiscount.toString(), pointsRedeemed: pointsToRedeem, pointsEarned: earnedPoints },
+          metadata: {
+            receiptNo, lineCount: saleLines.length, grandTotal: grandTotal.toString(), paymentMethod,
+            customerId, loyaltyDiscount: loyaltyDiscount.toString(), pointsRedeemed, pointsEarned,
+          },
         },
       });
-      return { ...created, lines: saleLines.map((line) => ({
-        productId: line.productId, name: line.product.name, sku: line.product.sku,
-        quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString(),
-      })), payment: { method: paymentMethod, amount: grandTotal.toString(), reference: paymentReference || null }, customer, loyalty: { pointsRedeemed: pointsToRedeem, discount: loyaltyDiscount.toString(), pointsEarned: earnedPoints } };
+      return {
+        ...created,
+        lines: saleLines.map((line) => ({
+          productId: line.productId, name: line.product.name, sku: line.product.sku,
+          quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString(),
+        })),
+        payment: { method: paymentMethod, amount: grandTotal.toString(), reference: paymentReference || null },
+        customer, loyalty: { pointsRedeemed, discount: loyaltyDiscount.toString(), pointsEarned },
+      };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     return NextResponse.json({ sale: {
-      ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(), grandTotal: sale.grandTotal.toString(),
+      ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
+      grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(),
       createdAt: sale.createdAt.toISOString(),
     } }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "CUSTOMER_NOT_FOUND") return NextResponse.json({ error: "Customer is not active or does not belong to this organization." }, { status: 404 });
+    const loyaltyErrors: Record<string, string> = {
+      LOYALTY_REDEMPTION_UNAVAILABLE: "Loyalty redemption is not enabled for this customer or organization.",
+      LOYALTY_MINIMUM_NOT_MET: "The requested redemption is below the program minimum.",
+      INSUFFICIENT_LOYALTY_POINTS: "The customer does not have enough points.",
+      LOYALTY_DISCOUNT_EXCEEDS_SALE: "The points discount must be less than the sale subtotal.",
+    };
+    if (error instanceof Error && loyaltyErrors[error.message]) return NextResponse.json({ error: loyaltyErrors[error.message] }, { status: 409 });
     if (error instanceof Error && (error.message.includes("Insufficient") || error.message.includes("unavailable") ||
       error.message.includes("precision") || error.message.includes("greater than zero"))) {
       return NextResponse.json({ error: error.message }, { status: 409 });
