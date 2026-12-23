@@ -30,6 +30,8 @@ jobs:
           node -e 'const audit = require("./npm-audit.json"); for (const [name, item] of Object.entries(audit.vulnerabilities || {})) console.log(`${name}: severity=${item.severity}, direct=${item.isDirect}, range=${item.range}, fix=${JSON.stringify(item.fixAvailable)}`); console.log(`Totals: ${JSON.stringify(audit.metadata?.vulnerabilities || {})}`);'
       - name: Generate Prisma client
         run: npx prisma generate
+      - name: Lint
+        run: npm run lint
       - name: Type-check
         run: npm run typecheck
       - name: Build application
