@@ -8,6 +8,8 @@ const OWNER_PERMISSIONS = [
   ["employees.read", "View employees assigned to the organisation branch."],
   ["employees.invite", "Invite employees to the organisation."],
   ["employees.roles.assign", "Assign and remove organisation employee roles."],
+  ["products.read", "View the organisation product catalogue."],
+  ["products.manage", "Create and update products and product codes."],
   ["inventory.movement.create", "Record permitted inventory movements."],
 ] as const;
 
