@@ -36,7 +36,7 @@ export async function recordManualInventoryMovement(
   if (!actor.userId || !actor.organizationId || !actor.branchId) {
     throw new Error("A verified organization, user and branch context is required");
   }
-  if (!input.idempotencyKey || input.idempotencyKey.length > 128) {
+  if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 128) {
     throw new Error("A valid idempotency key is required");
   }
 
@@ -47,15 +47,12 @@ export async function recordManualInventoryMovement(
   if (DECREASING_TYPES.has(input.type) && !quantity.isPositive()) {
     throw new Error("Outbound movement quantity must be positive");
   }
-
-  if (input.unitCost !== undefined && !/^\\d+(?:\\.\\d{1,2})?$/.test(input.unitCost)) {
+  if (input.unitCost !== undefined && !/^\d+(?:\.\d{1,2})?$/.test(input.unitCost)) {
     throw new Error("Unit cost must be a decimal with up to 2 places");
   }
   const unitCost = input.unitCost === undefined ? null : new Prisma.Decimal(input.unitCost);
 
   return prisma.$transaction(async (tx) => {
-
-
     const now = new Date();
     const membership = await tx.membership.findFirst({
       where: {
@@ -83,15 +80,13 @@ export async function recordManualInventoryMovement(
     if (!membership || membership.user.status !== "ACTIVE") {
       throw new Error("Active organization membership is required");
     }
-
-    const branchAssigned = membership.branches.some(
-      (assignment) => assignment.branchId === actor.branchId,
-    );
-    if (!branchAssigned) throw new Error("Branch access denied");
-
+    if (!membership.branches.some((assignment) => assignment.branchId === actor.branchId)) {
+      throw new Error("Branch access denied");
+    }
     if (membership.roles.some((assignment) => assignment.role.organizationId !== actor.organizationId)) {
       throw new Error("Cross-organization role assignment detected");
     }
+
     const grants = membership.roles.flatMap((assignment) =>
       assignment.role.permissions.map((grant) => grant.permission.code),
     );
@@ -118,7 +113,6 @@ export async function recordManualInventoryMovement(
         select: { id: true },
       }),
     ]);
-
     if (!branch) throw new Error("Branch not found in this organization");
     if (!product) throw new Error("Active inventory-tracked product not found in this organization");
 
@@ -145,11 +139,6 @@ export async function recordManualInventoryMovement(
       }
       return existing;
     }
-    const signedQuantity = INCREASING_TYPES.has(input.type)
-      ? quantity
-      : DECREASING_TYPES.has(input.type)
-        ? quantity.negated()
-        : quantity;
 
     const current = await tx.inventoryBalance.findUnique({
       where: {
