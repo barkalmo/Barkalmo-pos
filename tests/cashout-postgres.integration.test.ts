@@ -26,7 +26,7 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
     organizationId = organization.id;
 
     const branch = await prisma.branch.create({
-      data: { organizationId, name: "Integration branch", code: "TEST-01" },
+      data: { organizationId: organizationId!, name: "Integration branch", code: "TEST-01" },
     });
     branchId = branch.id;
 
@@ -36,13 +36,13 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
     cashierId = cashier.id;
 
     const shift = await prisma.cashierShift.create({
-      data: { organizationId, branchId, cashierUserId: cashierId, openedById: cashierId, openingFloat: "1000.00" },
+      data: { organizationId: organizationId!, branchId: branchId!, cashierUserId: cashierId!, openedById: cashierId!, openingFloat: "1000.00" },
     });
     shiftId = shift.id;
 
     await assert.rejects(
       prisma.cashierShift.create({
-        data: { organizationId, branchId, cashierUserId: cashierId, openedById: cashierId, openingFloat: "50.00" },
+        data: { organizationId: organizationId!, branchId: branchId!, cashierUserId: cashierId!, openedById: cashierId!, openingFloat: "50.00" },
       }),
       (error: unknown) => error instanceof Error && "code" in error && error.code === "P2002",
       "a cashier must not have two open shifts in one branch",
@@ -50,8 +50,8 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
 
     const sale = await prisma.sale.create({
       data: {
-        branchId,
-        cashierShiftId: shiftId,
+        branchId: branchId!,
+        cashierShiftId: shiftId!,
         receiptNo: `CASHOUT-${Date.now()}`,
         status: "COMPLETED",
         subtotal: "1500.00",
@@ -67,7 +67,7 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
 
     await prisma.cashMovement.createMany({
       data: [
-        { shiftId, actorUserId: cashierId, type: "PAID_IN", amount: "100.00", reason: "Test float top-up" },
+        { shiftId: shiftId!, actorUserId: cashierId!, type: "PAID_IN", amount: "100.00", reason: "Test float top-up" },
         { shiftId, actorUserId: cashierId, type: "PAID_OUT", amount: "50.00", reason: "Test petty cash" },
       ],
     });
@@ -118,16 +118,16 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
       assert.equal(result.count, 1);
       await tx.auditEvent.create({
         data: {
-          organizationId,
-          branchId,
-          actorUserId: cashierId,
+          organizationId: organizationId!,
+          branchId: branchId!,
+          actorUserId: cashierId!,
           action: "cashier_shift.closed",
           entityType: "CashierShift",
-          entityId: shiftId,
+          entityId: shiftId!,
           metadata: { expectedCash, countedCash, variance },
         },
       });
-      return tx.cashierShift.findUniqueOrThrow({ where: { id: shiftId } });
+      return tx.cashierShift.findUniqueOrThrow({ where: { id: shiftId! } });
     });
 
     assert.equal(closed.status, "CLOSED");
@@ -135,12 +135,12 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
     assert.equal(closed.variance?.toString(), "-10");
 
     const audit = await prisma.auditEvent.findFirst({
-      where: { organizationId, action: "cashier_shift.closed", entityId: shiftId },
+      where: { organizationId: organizationId!, action: "cashier_shift.closed", entityId: shiftId! },
     });
     assert.ok(audit, "shift close must write an audit record");
 
     const reopened = await prisma.cashierShift.create({
-      data: { organizationId, branchId, cashierUserId: cashierId, openedById: cashierId, openingFloat: "500.00" },
+      data: { organizationId: organizationId!, branchId: branchId!, cashierUserId: cashierId!, openedById: cashierId!, openingFloat: "500.00" },
     });
     assert.equal(reopened.status, "OPEN");
 
