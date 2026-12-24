@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { requireOrganizationBranchContext, OrganizationContextError } from "@/lib/auth/organization-context";
+import { hasPermission } from "@/lib/domain/access-control";
+import { prisma } from "@/lib/prisma";
 import { recordManualInventoryMovement } from "@/lib/domain/inventory";
 
 export const runtime = "nodejs";
@@ -20,6 +22,60 @@ function originIsAllowed(request: NextRequest): boolean {
     return new URL(origin).origin === request.nextUrl.origin;
   } catch {
     return false;
+  }
+}
+
+export async function GET(
+  _request: NextRequest,
+  { params }: { params: Promise<{ slug: string; branchId: string }> },
+) {
+  const { slug, branchId } = await params;
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "inventory.read")) {
+      return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    }
+
+    const [products, movements] = await Promise.all([
+      prisma.product.findMany({
+        where: { organizationId: actor.organizationId, status: "ACTIVE", trackInventory: true },
+        orderBy: { name: "asc" },
+        select: {
+          id: true, name: true, sku: true, unitOfMeasure: true, quantityScale: true,
+          inventory: { where: { branchId: actor.branchId }, select: { quantity: true } },
+        },
+      }),
+      prisma.inventoryMovement.findMany({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        select: {
+          id: true, type: true, quantity: true, unitCost: true, note: true, createdAt: true,
+          product: { select: { id: true, name: true, sku: true, unitOfMeasure: true } },
+          actor: { select: { displayName: true } },
+        },
+      }),
+    ]);
+
+    return NextResponse.json({
+      branchId: actor.branchId,
+      products: products.map((product) => ({
+        id: product.id, name: product.name, sku: product.sku,
+        unitOfMeasure: product.unitOfMeasure, quantityScale: product.quantityScale,
+        quantity: product.inventory[0]?.quantity.toString() ?? "0",
+      })),
+      movements: movements.map((movement) => ({
+        id: movement.id, type: movement.type, quantity: movement.quantity.toString(),
+        unitCost: movement.unitCost?.toString() ?? null, note: movement.note,
+        createdAt: movement.createdAt.toISOString(), product: movement.product,
+        actorName: movement.actor?.displayName ?? "System",
+      })),
+    });
+  } catch (error) {
+    if (error instanceof OrganizationContextError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    return NextResponse.json({ error: "Unable to load branch inventory" }, { status: 500 });
   }
 }
 
