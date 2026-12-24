@@ -37,7 +37,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { slug, branchId } = await params;
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
-    if (!hasPermission(actor.permissions, "sales.read") && !hasPermission(actor.permissions, "finance.read") && !hasPermission(actor.permissions, "finance.manage")) {
+    if (!hasPermission(actor.permissions, "sales.read") && !hasPermission(actor.permissions, "sales.create") && !hasPermission(actor.permissions, "finance.read") && !hasPermission(actor.permissions, "finance.manage")) {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
     const shift = await prisma.cashierShift.findFirst({
