@@ -90,6 +90,14 @@ enum UnitOfMeasure {
   BOX
 }
 
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
 enum InventoryMovementType {
   OPENING
   RECEIPT
@@ -157,6 +165,8 @@ model Organization {
   roles              Role[]
   auditEvents        AuditEvent[]
   inventoryMovements InventoryMovement[]
+  suppliers           Supplier[]
+  purchaseOrders      PurchaseOrder[]
   customers Customer[]
   loyaltyProgram LoyaltyProgram?
   loyaltyTransactions LoyaltyTransaction[]
@@ -258,6 +268,7 @@ model Branch {
   inventory          InventoryBalance[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
+  purchaseOrders     PurchaseOrder[]
   onlineOrders       OnlineOrder[]
   onlineStockReservations OnlineStockReservation[]
   memberships        MembershipBranch[]
@@ -285,6 +296,7 @@ model Product {
   inventory       InventoryBalance[]
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
+  purchaseOrderLines PurchaseOrderLine[]
   onlineOrderLines OnlineOrderLine[]
   onlineStockReservations OnlineStockReservation[]
   createdAt       DateTime           @default(now())
@@ -637,3 +649,63 @@ model OnlineOrderLine {
   @@index([orderId])
   @@index([organizationId, productId])
 }
+
+
+
+model Supplier {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  contactName    String?
+  email          String?
+  phone          String?
+  taxNumber      String?
+  address        String?
+  notes          String?
+  status         RecordStatus @default(ACTIVE)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@index([organizationId, status, name])
+}
+
+model PurchaseOrder {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  supplierId     String
+  orderNumber    String
+  status         PurchaseOrderStatus @default(DRAFT)
+  notes          String?
+  orderedAt      DateTime?
+  expectedAt     DateTime?
+  receivedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines          PurchaseOrderLine[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([branchId, orderNumber])
+  @@index([organizationId, status, createdAt])
+  @@index([branchId, createdAt])
+  @@index([supplierId, createdAt])
+}
+
+model PurchaseOrderLine {
+  id               String @id @default(cuid())
+  purchaseOrderId  String
+  productId        String
+  orderedQuantity  Decimal @db.Decimal(18, 3)
+  receivedQuantity Decimal @default(0) @db.Decimal(18, 3)
+  unitCost         Decimal @db.Decimal(18, 2)
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product          Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  @@unique([purchaseOrderId, productId])
+  @@index([productId])
+}
+
