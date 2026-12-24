@@ -17,6 +17,8 @@ const OWNER_PERMISSIONS = [
   ["promotions.manage", "Create, edit and activate organization promotions."],
   ["online_orders.read", "View customer online orders for an organization branch."],
   ["online_orders.manage", "Update customer online order fulfilment status."],
+  ["purchasing.read", "View suppliers and purchase orders."],
+  ["purchasing.manage", "Manage suppliers, purchase orders and goods receiving."],
 ] as const;
 
 export async function POST(
