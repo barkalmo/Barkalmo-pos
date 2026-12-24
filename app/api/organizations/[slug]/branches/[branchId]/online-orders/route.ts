@@ -154,7 +154,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }, { isolationLevel: "Serializable" });
     return NextResponse.json({ order: { id: updated.id, status: updated.status, updatedAt: updated.updatedAt.toISOString() } });
   } catch (error) {
-    if (error instanceof Error && error.message === "ONLINE_ORDER_STOCK_UNAVAILABLE") return NextResponse.json({ error: "There is not enough available stock to reserve or fulfil this order." }, { status: 409 });\n    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "Inventory changed during this operation. Refresh the order and try again." }, { status: 409 });
+    if (error instanceof Error && error.message === "ONLINE_ORDER_STOCK_UNAVAILABLE") return NextResponse.json({ error: "There is not enough available stock to reserve or fulfil this order." }, { status: 409 });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "Inventory changed during this operation. Refresh the order and try again." }, { status: 409 });
     if (error instanceof Error && error.message === "ORDER_STATUS_CONFLICT") return NextResponse.json({ error: "This order was updated by another staff member. Refresh and try again." }, { status: 409 });
     return failure(error);
   }
