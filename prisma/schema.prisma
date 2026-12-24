@@ -259,6 +259,7 @@ model Branch {
   inventoryMovements InventoryMovement[]
   sales              Sale[]
   onlineOrders       OnlineOrder[]
+  onlineStockReservations OnlineStockReservation[]
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
   createdAt          DateTime            @default(now())
