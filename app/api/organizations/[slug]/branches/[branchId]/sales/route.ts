@@ -43,7 +43,7 @@ export async function GET(
     });
     return NextResponse.json({ sales: sales.map((sale) => ({
       ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
-      grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(),
+      grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(), promotionDiscount: sale.promotionDiscount.toString(),
       createdAt: sale.createdAt.toISOString(),
       lines: sale.lines.map((line) => ({ ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString() })),
       payments: sale.payments.map((payment) => ({ ...payment, amount: payment.amount.toString() })),
@@ -65,10 +65,10 @@ export async function POST(
   const paymentMethod = payload.paymentMethod;
   const paymentReference = typeof payload.paymentReference === "string" ? payload.paymentReference.trim() : "";
   const customerId = typeof payload.customerId === "string" && payload.customerId.trim() ? payload.customerId.trim() : null;
-  const redeemPoints = payload.redeemPoints === undefined ? 0 : payload.redeemPoints;
+  const redeemPoints = payload.redeemPoints === undefined ? 0 : payload.redeemPoints;\n  const promotionCode = typeof payload.promotionCode === "string" ? payload.promotionCode.trim().toUpperCase() : "";
   const lines = payload.lines;
   if (!/^POS-[A-Za-z0-9-]{12,80}$/.test(receiptNo) || !METHODS.has(paymentMethod as PaymentMethod) || paymentMethod === "CREDIT" ||
-      paymentReference.length > 120 ||
+      paymentReference.length > 120 || promotionCode.length > 40 || (payload.promotionCode !== undefined && typeof payload.promotionCode !== "string") ||
       (payload.customerId !== undefined && payload.customerId !== null && typeof payload.customerId !== "string") ||
       !Number.isInteger(redeemPoints) || Number(redeemPoints) < 0 || Number(redeemPoints) > 10000000 ||
       !Array.isArray(lines) || lines.length < 1 || lines.length > 100) {
@@ -105,6 +105,28 @@ export async function POST(
       const subtotal = saleLines.reduce((sum, line) => sum.plus(line.lineTotal), new Prisma.Decimal(0)).toDecimalPlaces(2);
       if (!subtotal.isPositive()) throw new Error("Sale total must be greater than zero.");
 
+      let promotion: { id: string; code: string | null; name: string; discountType: "PERCENTAGE" | "FIXED_AMOUNT"; discountValue: Prisma.Decimal; minimumSubtotal: Prisma.Decimal; maximumDiscount: Prisma.Decimal | null; usageLimit: number | null } | null = null;
+      let promotionDiscount = new Prisma.Decimal(0);
+      if (promotionCode) {
+        promotion = await tx.promotion.findFirst({
+          where: { organizationId: actor.organizationId, code: promotionCode, active: true, startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+          select: { id: true, code: true, name: true, discountType: true, discountValue: true, minimumSubtotal: true, maximumDiscount: true, usageLimit: true },
+        });
+        if (!promotion) throw new Error("PROMOTION_NOT_AVAILABLE");
+        if (subtotal.lessThan(promotion.minimumSubtotal)) throw new Error("PROMOTION_MINIMUM_NOT_MET");
+        if (promotion.usageLimit !== null) {
+          const used = await tx.promotionRedemption.count({ where: { organizationId: actor.organizationId, promotionId: promotion.id } });
+          if (used >= promotion.usageLimit) throw new Error("PROMOTION_USAGE_LIMIT_REACHED");
+        }
+        promotionDiscount = promotion.discountType === "PERCENTAGE"
+          ? subtotal.mul(promotion.discountValue).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+          : promotion.discountValue.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        if (promotion.maximumDiscount) promotionDiscount = Prisma.Decimal.min(promotionDiscount, promotion.maximumDiscount);
+        promotionDiscount = Prisma.Decimal.min(promotionDiscount, subtotal);
+        if (!promotionDiscount.isPositive() || promotionDiscount.greaterThanOrEqualTo(subtotal)) throw new Error("PROMOTION_DISCOUNT_EXCEEDS_SALE");
+      }
+      const amountAfterPromotion = subtotal.minus(promotionDiscount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
       const customer = customerId ? await tx.customer.findFirst({
         where: { id: customerId, organizationId: actor.organizationId, status: "ACTIVE" },
         select: { id: true, customerCode: true, displayName: true },
@@ -126,18 +148,18 @@ export async function POST(
         });
         if ((balance._sum.points ?? 0) < pointsRedeemed) throw new Error("INSUFFICIENT_LOYALTY_POINTS");
         loyaltyDiscount = new Prisma.Decimal(pointsRedeemed).mul(program.redemptionValuePerPoint).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-        if (!loyaltyDiscount.isPositive() || loyaltyDiscount.greaterThanOrEqualTo(subtotal)) throw new Error("LOYALTY_DISCOUNT_EXCEEDS_SALE");
+        if (!loyaltyDiscount.isPositive() || loyaltyDiscount.greaterThanOrEqualTo(amountAfterPromotion)) throw new Error("LOYALTY_DISCOUNT_EXCEEDS_SALE");
       }
-      const grandTotal = subtotal.minus(loyaltyDiscount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      const grandTotal = amountAfterPromotion.minus(loyaltyDiscount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
       const created = await tx.sale.create({
         data: {
           branchId: actor.branchId, receiptNo, status: "COMPLETED", customerId,
-          subtotal, taxTotal: new Prisma.Decimal(0), grandTotal, loyaltyDiscount, loyaltyPointsRedeemed: pointsRedeemed,
+          subtotal, taxTotal: new Prisma.Decimal(0), grandTotal, loyaltyDiscount, loyaltyPointsRedeemed: pointsRedeemed, promotionDiscount,
           lines: { create: saleLines.map((line) => ({ productId: line.productId, quantity: line.quantity, unitPrice: line.unitPrice, lineTotal: line.lineTotal })) },
           payments: { create: { method: paymentMethod as PaymentMethod, amount: grandTotal, reference: paymentReference || null } },
         },
-        select: { id: true, receiptNo: true, subtotal: true, taxTotal: true, grandTotal: true, loyaltyDiscount: true, loyaltyPointsRedeemed: true, createdAt: true },
+        select: { id: true, receiptNo: true, subtotal: true, taxTotal: true, grandTotal: true, loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true },
       });
 
       for (const line of saleLines) {
@@ -157,6 +179,14 @@ export async function POST(
         });
       }
 
+      if (promotion) {
+        await tx.promotionRedemption.create({
+          data: {
+            organizationId: actor.organizationId, promotionId: promotion.id, saleId: created.id,
+            customerId: customerId, discountAmount: promotionDiscount,
+          },
+        });
+      }
       if (customer && pointsRedeemed > 0) {
         await tx.loyaltyTransaction.create({
           data: {
@@ -186,7 +216,7 @@ export async function POST(
           action: "sale.completed", entityType: "Sale", entityId: created.id,
           metadata: {
             receiptNo, lineCount: saleLines.length, grandTotal: grandTotal.toString(), paymentMethod: paymentMethod as PaymentMethod,
-            customerId, loyaltyDiscount: loyaltyDiscount.toString(), pointsRedeemed, pointsEarned,
+            customerId, loyaltyDiscount: loyaltyDiscount.toString(), promotionCode: promotion?.code ?? null, promotionDiscount: promotionDiscount.toString(), pointsRedeemed, pointsEarned,
           },
         },
       });
@@ -197,7 +227,7 @@ export async function POST(
           quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString(),
         })),
         payment: { method: paymentMethod, amount: grandTotal.toString(), reference: paymentReference || null },
-        customer, loyalty: { pointsRedeemed, discount: loyaltyDiscount.toString(), pointsEarned },
+        customer, promotion: promotion ? { name: promotion.name, code: promotion.code, discount: promotionDiscount.toString() } : null, loyalty: { pointsRedeemed, discount: loyaltyDiscount.toString(), pointsEarned },
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
@@ -208,6 +238,13 @@ export async function POST(
     } }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "CUSTOMER_NOT_FOUND") return NextResponse.json({ error: "Customer is not active or does not belong to this organization." }, { status: 404 });
+    const promotionErrors: Record<string, string> = {
+      PROMOTION_NOT_AVAILABLE: "This promotion code is invalid, inactive or outside its valid dates.",
+      PROMOTION_MINIMUM_NOT_MET: "The sale does not meet this promotion's minimum subtotal.",
+      PROMOTION_USAGE_LIMIT_REACHED: "This promotion has reached its redemption limit.",
+      PROMOTION_DISCOUNT_EXCEEDS_SALE: "This promotion would make the sale total zero. Choose a smaller discount.",
+    };
+    if (error instanceof Error && promotionErrors[error.message]) return NextResponse.json({ error: promotionErrors[error.message] }, { status: 409 });
     const loyaltyErrors: Record<string, string> = {
       LOYALTY_REDEMPTION_UNAVAILABLE: "Loyalty redemption is not enabled for this customer or organization.",
       LOYALTY_MINIMUM_NOT_MET: "The requested redemption is below the program minimum.",
