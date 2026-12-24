@@ -52,14 +52,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const code = typeof p.code === "string" ? p.code.trim().toUpperCase() : "";
   const discountValue = decimal(p.discountValue);
   const minimumSubtotal = decimal(p.minimumSubtotal, "0");
-  const maximumDiscount = p.maximumDiscount === undefined || p.maximumDiscount === null || p.maximumDiscount === "" ? null : decimal(p.maximumDiscount);
+  const hasMaximumDiscount = p.maximumDiscount !== undefined && p.maximumDiscount !== null && p.maximumDiscount !== "";\n  const maximumDiscount = hasMaximumDiscount ? decimal(p.maximumDiscount) : null;
   const startsAt = typeof p.startsAt === "string" ? new Date(p.startsAt) : new Date(NaN);
   const endsAt = p.endsAt === undefined || p.endsAt === null || p.endsAt === "" ? null : typeof p.endsAt === "string" ? new Date(p.endsAt) : new Date(NaN);
   const usageLimit = p.usageLimit === undefined || p.usageLimit === null || p.usageLimit === "" ? null : p.usageLimit;
   if (name.length < 2 || name.length > 100 || !/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(code) ||
       (p.discountType !== "PERCENTAGE" && p.discountType !== "FIXED_AMOUNT") ||
       !discountValue?.isPositive() || !minimumSubtotal || minimumSubtotal.isNegative() ||
-      (maximumDiscount !== null && !maximumDiscount?.isPositive()) ||
+      (hasMaximumDiscount && (!maximumDiscount || !maximumDiscount.isPositive())) ||
       (p.discountType === "PERCENTAGE" && discountValue.greaterThan(100)) ||
       !Number.isFinite(startsAt.getTime()) || (endsAt && (!Number.isFinite(endsAt.getTime()) || endsAt <= startsAt)) ||
       (usageLimit !== null && (!Number.isInteger(usageLimit) || Number(usageLimit) < 1 || Number(usageLimit) > 10000000))) {
