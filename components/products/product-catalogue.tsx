@@ -46,7 +46,22 @@ export function ProductCatalogue({ organizationSlug, branchId }: { organizationS
     } finally { setLoading(false); }
   }, [base]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    fetch(`${base}/products`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load products");
+        if (active) setProducts(data.products || []);
+      })
+      .catch((caught: unknown) => {
+        if (active) setError(caught instanceof Error ? caught.message : "Unable to load products");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [base]);
 
   const filtered = products.filter((product) =>
     [product.name, product.sku, ...product.codes.map((item) => item.value)]
@@ -119,7 +134,7 @@ export function ProductCatalogue({ organizationSlug, branchId }: { organizationS
             <label className={styles.check}><input type="checkbox" checked={trackInventory} onChange={(event) => setTrackInventory(event.target.checked)} /> Track inventory for this product</label>
             <button disabled={saving}>{saving ? "Saving product…" : "Create product"}</button>
           </form>
-          <p className={styles.footnote}>Creating a product requires the organisation's products.manage permission.</p>
+          <p className={styles.footnote}>Creating a product requires the organisation&apos;s products.manage permission.</p>
         </section>
       </div>
     </main>
