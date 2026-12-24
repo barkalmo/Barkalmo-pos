@@ -43,7 +43,7 @@ export async function GET(
     });
     return NextResponse.json({ sales: sales.map((sale) => ({
       ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
-      grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(), promotionDiscount: sale.promotionDiscount.toString(), promotionDiscount: sale.promotionDiscount.toString(),
+      grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(), promotionDiscount: sale.promotionDiscount.toString(),
       createdAt: sale.createdAt.toISOString(),
       lines: sale.lines.map((line) => ({ ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString() })),
       payments: sale.payments.map((payment) => ({ ...payment, amount: payment.amount.toString() })),
