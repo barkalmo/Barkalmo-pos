@@ -8,7 +8,7 @@ type OrderLine = { id: string; productName: string; sku: string; quantity: strin
 type Order = {
   id: string; reference: string; customerName: string; customerPhone: string; customerEmail: string | null;
   fulfillmentType: "PICKUP" | "DELIVERY"; deliveryAddress: string | null; customerNote: string | null;
-  status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;
+  status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;\n  paymentStatus: "PENDING" | "PAID_VERIFIED" | "FAILED" | "REFUNDED"; paymentReference: string | null;
   createdAt: string; lines: OrderLine[];
 };
 const money = (value: string) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -52,7 +52,7 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
   function actions(order: Order) {
     if (order.status === "NEW") return <><button onClick={() => void update(order, "CONFIRMED")} disabled={busy === order.id}>Confirm order</button><button className={styles.cancel} onClick={() => void update(order, "CANCELLED")} disabled={busy === order.id}>Cancel</button></>;
     if (order.status === "CONFIRMED") return <><button onClick={() => void update(order, "READY")} disabled={busy === order.id}>Mark ready</button><button className={styles.cancel} onClick={() => void update(order, "CANCELLED")} disabled={busy === order.id}>Cancel</button></>;
-    if (order.status === "READY") return <button onClick={() => void update(order, "FULFILLED")} disabled={busy === order.id}>Mark fulfilled</button>;
+    if (order.status === "READY") return <><button onClick={() => void update(order, "FULFILLED")} disabled={busy === order.id}>Mark fulfilled</button>{order.paymentStatus !== "PAID_VERIFIED" && <button className={styles.refresh} onClick={() => void update(order, "PAYMENT_VERIFIED")} disabled={busy === order.id}>Record verified payment</button>}</>;
     return null;
   }
 
@@ -67,9 +67,9 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
         <div className={styles.orderGrid}><div><span className={styles.label}>CUSTOMER</span><strong>{order.customerName}</strong><a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>{order.customerEmail && <a href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a>}</div><div><span className={styles.label}>FULFILMENT</span><strong>{order.fulfillmentType === "PICKUP" ? "Branch collection" : "Delivery requested"}</strong><p>{order.deliveryAddress || "Customer will collect from this branch."}</p></div><div><span className={styles.label}>ORDER TOTAL</span><strong className={styles.amount}>KES {money(order.total)}</strong><p>{order.lines.length} product line(s)</p></div></div>
         <div className={styles.lines}>{order.lines.map(line => <div key={line.id}><span>{line.productName} <small>({line.sku})</small> × {line.quantity}</span><b>KES {money(line.lineTotal)}</b></div>)}</div>
         {order.customerNote && <p className={styles.note}><b>Customer note:</b> {order.customerNote}</p>}
-        <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · No online payment recorded</span><div>{actions(order)}</div></div>
+        <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus}</span><div>{actions(order)}</div></div>
       </article>)}</div>}
     </section>
-    <p className={styles.disclaimer}>Orders are requests, not paid sales or stock reservations. Confirm product availability and any delivery charge with the customer before accepting payment or fulfilling the order.</p>
+    <p className={styles.disclaimer}>Confirming an order reserves tracked stock. Cancellation releases it; fulfilment deducts it from inventory. Payment is not collected here: only record PAID after an authorized staff member independently verifies the transaction reference.</p>
   </main>;
 }
