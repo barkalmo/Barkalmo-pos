@@ -44,7 +44,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
     }
   }, [endpoint]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
