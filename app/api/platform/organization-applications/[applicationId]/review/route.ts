@@ -11,6 +11,8 @@ const OWNER_PERMISSIONS = [
   ["products.read", "View the organisation product catalogue."],
   ["products.manage", "Create and update products and product codes."],
   ["inventory.movement.create", "Record permitted inventory movements."],
+  ["customers.read", "View organization customer records."],
+  ["customers.manage", "Manage customer profiles and loyalty settings."],
 ] as const;
 
 export async function POST(

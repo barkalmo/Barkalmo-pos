@@ -19,6 +19,13 @@ enum OrganizationApplicationStatus {
   REJECTED
 }
 
+enum LoyaltyTransactionType {
+  EARN
+  REDEEM
+  ADJUSTMENT
+  EXPIRY
+}
+
 enum SaleStatus {
   DRAFT
   COMPLETED
@@ -119,6 +126,9 @@ model Organization {
   roles              Role[]
   auditEvents        AuditEvent[]
   inventoryMovements InventoryMovement[]
+  customers Customer[]
+  loyaltyProgram LoyaltyProgram?
+  loyaltyTransactions LoyaltyTransaction[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -323,12 +333,18 @@ model Sale {
   subtotal    Decimal     @db.Decimal(18, 2)
   taxTotal    Decimal     @default(0) @db.Decimal(18, 2)
   grandTotal  Decimal     @db.Decimal(18, 2)
+  loyaltyDiscount Decimal @default(0) @db.Decimal(18, 2)
+  loyaltyPointsRedeemed Int @default(0)
   branch      Branch      @relation(fields: [branchId], references: [id])
   lines       SaleLine[]
   payments    Payment[]
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  loyaltyTransactions LoyaltyTransaction[]
   createdAt   DateTime    @default(now())
   @@unique([branchId, receiptNo])
   @@index([branchId, createdAt])
+  @@index([customerId, createdAt])
 }
 
 model SaleLine {
@@ -419,4 +435,57 @@ model OrganizationApplication {
   organization    Organization?                 @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   @@index([status, createdAt])
   @@index([contactEmail, createdAt])
+}
+
+
+model Customer {
+  id             String @id @default(cuid())
+  organizationId String
+  customerCode   String
+  displayName    String
+  email          String?
+  phone          String?
+  address        String?
+  notes          String?
+  status         RecordStatus @default(ACTIVE)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sales          Sale[]
+  loyaltyEntries LoyaltyTransaction[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@unique([organizationId, customerCode])
+  @@index([organizationId, status, displayName])
+  @@index([organizationId, email])
+  @@index([organizationId, phone])
+}
+
+model LoyaltyProgram {
+  id                       String @id @default(cuid())
+  organizationId           String @unique
+  enabled                  Boolean @default(false)
+  earnPointsPerCurrency    Decimal @default(1) @db.Decimal(12, 4)
+  redemptionValuePerPoint  Decimal @default(0.01) @db.Decimal(12, 4)
+  minimumRedemptionPoints  Int @default(100)
+  organization             Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}
+
+model LoyaltyTransaction {
+  id             String @id @default(cuid())
+  organizationId String
+  customerId     String
+  saleId         String?
+  type           LoyaltyTransactionType
+  points         Int
+  note           String?
+  idempotencyKey String?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale           Sale? @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, customerId, createdAt])
+  @@index([saleId])
 }
