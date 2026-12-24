@@ -125,6 +125,7 @@ model User {
   platformAdminGrant PlatformAdminGrant?
   reviewedOrganizationApplications OrganizationApplication[] @relation("OrganizationApplicationReviewer")
   openedCashierShifts CashierShift[] @relation("CashierShiftOpenedBy")
+  cashierShifts CashierShift[] @relation("CashierShiftCashier")
   closedCashierShifts CashierShift[] @relation("CashierShiftClosedBy")
   cashierCashMovements CashMovement[] @relation("CashMovementActor")
   createdAt     DateTime     @default(now())
@@ -424,7 +425,8 @@ model CashierShift {
   openedAt      DateTime @default(now())
   closedAt      DateTime?
   branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  cashier       User     @relation("CashierShiftOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  openedBy      User     @relation("CashierShiftOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  cashier       User     @relation("CashierShiftCashier", fields: [cashierUserId], references: [id], onDelete: Restrict)
   closedBy      User?    @relation("CashierShiftClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
   sales         Sale[]
   movements     CashMovement[]
