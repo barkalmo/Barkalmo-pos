@@ -37,7 +37,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { slug, branchId } = await params;
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
-    if (!hasPermission(actor.permissions, "finance.read") && !hasPermission(actor.permissions, "finance.manage")) {
+    if (!hasPermission(actor.permissions, "sales.read") && !hasPermission(actor.permissions, "finance.read") && !hasPermission(actor.permissions, "finance.manage")) {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
     const shift = await prisma.cashierShift.findFirst({
@@ -74,7 +74,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!["open", "movement", "close"].includes(String(action))) return NextResponse.json({ error: "Unknown cashout action." }, { status: 400 });
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
-    if (!hasPermission(actor.permissions, "finance.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const canManageFinance = hasPermission(actor.permissions, "finance.manage");
+    const canOperateTill = hasPermission(actor.permissions, "sales.create") || canManageFinance;
+    if (action === "movement" ? !canManageFinance : !canOperateTill) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
 
     if (action === "open") {
       const openingFloat = amount(payload.openingFloat);
