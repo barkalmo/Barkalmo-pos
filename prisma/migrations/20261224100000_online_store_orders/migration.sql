@@ -18,7 +18,7 @@ CREATE TABLE "OnlineOrder" (
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "OnlineOrder_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "OnlineOrder_amounts_nonnegative" CHECK ("subtotal" >= 0 AND "total" >= 0),
-  CONSTRAINT "OnlineOrder_delivery_address_required" CHECK ("fulfillmentType" <> 'DELIVERY' OR length(trim("deliveryAddress")) > 0)
+  CONSTRAINT "OnlineOrder_delivery_address_required" CHECK ("fulfillmentType" <> 'DELIVERY' OR COALESCE(length(trim("deliveryAddress")), 0) > 0)
 );
 
 CREATE TABLE "OnlineOrderLine" (
