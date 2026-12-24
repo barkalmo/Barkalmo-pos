@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
         contactName: true, contactEmail: true, contactPhone: true, country: true,
         firstBranchName: true, notes: true, status: true, reviewNote: true,
         reviewedAt: true, createdAt: true, organizationId: true,
+        reviewedBy: { select: { displayName: true, email: true } },
       },
     });
     return NextResponse.json({ applications });
