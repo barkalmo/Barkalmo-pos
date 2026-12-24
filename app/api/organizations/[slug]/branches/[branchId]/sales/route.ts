@@ -92,6 +92,11 @@ export async function POST(
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "sales.create")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const sale = await prisma.$transaction(async (tx) => {
+      const activeShift = await tx.cashierShift.findFirst({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, cashierUserId: actor.userId, status: "OPEN" },
+        select: { id: true },
+      });
+      if (!activeShift) throw new Error("CASHIER_SHIFT_REQUIRED");
       const products = await tx.product.findMany({
         where: { organizationId: actor.organizationId, id: { in: [...quantities.keys()] }, status: "ACTIVE" },
         select: { id: true, name: true, sku: true, unitPrice: true, quantityScale: true, trackInventory: true },
@@ -155,7 +160,7 @@ export async function POST(
 
       const created = await tx.sale.create({
         data: {
-          branchId: actor.branchId, receiptNo, status: "COMPLETED", customerId,
+          branchId: actor.branchId, cashierShiftId: activeShift.id, receiptNo, status: "COMPLETED", customerId,
           subtotal, taxTotal: new Prisma.Decimal(0), grandTotal, loyaltyDiscount, loyaltyPointsRedeemed: pointsRedeemed, promotionDiscount,
           lines: { create: saleLines.map((line) => ({ productId: line.productId, quantity: line.quantity, unitPrice: line.unitPrice, lineTotal: line.lineTotal })) },
           payments: { create: { method: paymentMethod as PaymentMethod, amount: grandTotal, reference: paymentReference || null } },
@@ -238,6 +243,7 @@ export async function POST(
       createdAt: sale.createdAt.toISOString(),
     } }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "CASHIER_SHIFT_REQUIRED") return NextResponse.json({ error: "Open your cashier shift in Front Office → Cashout before completing a sale." }, { status: 409 });
     if (error instanceof Error && error.message === "CUSTOMER_NOT_FOUND") return NextResponse.json({ error: "Customer is not active or does not belong to this organization." }, { status: 404 });
     const promotionErrors: Record<string, string> = {
       PROMOTION_NOT_AVAILABLE: "This promotion code is invalid, inactive or outside its valid dates.",

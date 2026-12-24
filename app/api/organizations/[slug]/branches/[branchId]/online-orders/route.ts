@@ -52,7 +52,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!hasPermission(actor.permissions, "online_orders.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const orderId = request.nextUrl.searchParams.get("orderId");
     if (!orderId) return NextResponse.json({ error: "Order reference is required." }, { status: 400 });
-    const current = await prisma.onlineOrder.findFirst({ where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId }, select: { id: true, status: true } });
+    const current = await prisma.onlineOrder.findFirst({ where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId }, select: { id: true, status: true, paymentStatus: true } });
     if (!current) return NextResponse.json({ error: "Order not found." }, { status: 404 });
     const allowed: Record<OnlineOrderStatus, OnlineOrderStatus[]> = {
       NEW: ["CONFIRMED", "CANCELLED"],
@@ -111,6 +111,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           await tx.onlineStockReservation.create({ data: {
             organizationId: actor.organizationId, orderId: current.id, branchId: actor.branchId,
             productId: line.productId, quantity: line.quantity,
+            expiresAt: current.paymentStatus === "PAID_VERIFIED" ? null : new Date(Date.now() + 30 * 60 * 1000),
           } });
         }
       }

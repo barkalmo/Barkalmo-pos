@@ -124,6 +124,10 @@ model User {
   sentEmployeeInvitations EmployeeInvitation[] @relation("EmployeeInvitationSender")
   platformAdminGrant PlatformAdminGrant?
   reviewedOrganizationApplications OrganizationApplication[] @relation("OrganizationApplicationReviewer")
+  openedCashierShifts CashierShift[] @relation("CashierShiftOpenedBy")
+  cashierShifts CashierShift[] @relation("CashierShiftCashier")
+  closedCashierShifts CashierShift[] @relation("CashierShiftClosedBy")
+  cashierCashMovements CashMovement[] @relation("CashMovementActor")
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
@@ -273,6 +277,7 @@ model Branch {
   onlineStockReservations OnlineStockReservation[]
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
+  cashierShifts CashierShift[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -378,6 +383,8 @@ model AuditEvent {
 
 model Sale {
   id          String      @id @default(cuid())
+  cashierShiftId String?
+  cashierShift CashierShift? @relation(fields: [cashierShiftId], references: [id], onDelete: SetNull)
   branchId    String
   receiptNo   String
   status      SaleStatus  @default(DRAFT)
@@ -397,7 +404,50 @@ model Sale {
   createdAt   DateTime    @default(now())
   @@unique([branchId, receiptNo])
   @@index([branchId, createdAt])
+  @@index([cashierShiftId, createdAt])
   @@index([customerId, createdAt])
+}
+
+model CashierShift {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  cashierUserId  String
+  openedById     String
+  closedById     String?
+  status         String   @default("OPEN")
+  openingFloat  Decimal  @db.Decimal(18, 2)
+  countedCash   Decimal? @db.Decimal(18, 2)
+  expectedCash  Decimal? @db.Decimal(18, 2)
+  variance      Decimal? @db.Decimal(18, 2)
+  openingNote   String?
+  closingNote   String?
+  openedAt      DateTime @default(now())
+  closedAt      DateTime?
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  openedBy      User     @relation("CashierShiftOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  cashier       User     @relation("CashierShiftCashier", fields: [cashierUserId], references: [id], onDelete: Restrict)
+  closedBy      User?    @relation("CashierShiftClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  sales         Sale[]
+  movements     CashMovement[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@index([organizationId, branchId, status, openedAt])
+  @@index([cashierUserId, status])
+}
+
+model CashMovement {
+  id          String   @id @default(cuid())
+  shiftId     String
+  actorUserId String
+  type        String
+  amount      Decimal  @db.Decimal(18, 2)
+  reason      String
+  reference   String?
+  createdAt   DateTime @default(now())
+  shift       CashierShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  actor       User     @relation("CashMovementActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  @@index([shiftId, createdAt])
 }
 
 model SaleLine {
