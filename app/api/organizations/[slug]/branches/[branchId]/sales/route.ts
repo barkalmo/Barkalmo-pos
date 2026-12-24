@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PaymentMethod, Prisma } from "@/generated/prisma/client";
+import { PaymentMethod, Prisma, PromotionDiscountType } from "@/generated/prisma/client";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
@@ -105,7 +105,7 @@ export async function POST(
       const subtotal = saleLines.reduce((sum, line) => sum.plus(line.lineTotal), new Prisma.Decimal(0)).toDecimalPlaces(2);
       if (!subtotal.isPositive()) throw new Error("Sale total must be greater than zero.");
 
-      let promotion: { id: string; code: string | null; name: string; discountType: "PERCENTAGE" | "FIXED_AMOUNT"; discountValue: Prisma.Decimal; minimumSubtotal: Prisma.Decimal; maximumDiscount: Prisma.Decimal | null; usageLimit: number | null } | null = null;
+      let promotion: { id: string; code: string | null; name: string; discountType: PromotionDiscountType; discountValue: Prisma.Decimal; minimumSubtotal: Prisma.Decimal; maximumDiscount: Prisma.Decimal | null; usageLimit: number | null } | null = null;
       let promotionDiscount = new Prisma.Decimal(0);
       if (promotionCode) {
         promotion = await tx.promotion.findFirst({
