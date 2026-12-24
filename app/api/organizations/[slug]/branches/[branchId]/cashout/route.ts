@@ -31,6 +31,7 @@ function serialize(shift: any) {
 function errorResponse(error: unknown, fallback: string) {
   if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return NextResponse.json({ error: "An open cashier shift already exists for this cashier and branch." }, { status: 409 });
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "Cashout changed while this request was being processed. Refresh and retry." }, { status: 409 });
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           metadata: { shiftId: shift.id, type, amount: value.toString(), reason },
         } });
         return created;
-      });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       return NextResponse.json({ movement: { ...movement, amount: movement.amount.toString() } }, { status: 201 });
     }
 
