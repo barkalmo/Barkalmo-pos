@@ -209,3 +209,186 @@ td { color: #35473d; font-size: 12px; }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { transition-duration:.01ms!important; animation-duration:.01ms!important; }
 }
+
+/* Ambient depth, motion and interactive polish */
+body { position: relative; isolation: isolate; }
+body::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  opacity: .42;
+  background:
+    radial-gradient(circle at 8% 12%, rgba(174,220,188,.22), transparent 24rem),
+    radial-gradient(circle at 92% 82%, rgba(191,219,204,.2), transparent 28rem);
+}
+.app-shell { position: relative; isolation: isolate; }
+.app-shell::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto auto;
+  width: min(52vw,720px);
+  height: 520px;
+  pointer-events: none;
+  background: radial-gradient(ellipse, rgba(191,226,198,.24), transparent 68%);
+  animation: ambient-drift 18s ease-in-out infinite alternate;
+}
+.main-area { position: relative; }
+.page-content { animation: page-enter .55s cubic-bezier(.2,.7,.2,1) both; }
+.welcome-banner { position: relative; isolation: isolate; overflow: hidden; }
+.welcome-banner::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 360px;
+  height: 360px;
+  top: -210px;
+  right: 5%;
+  border: 1px solid rgba(219,250,228,.2);
+  border-radius: 50%;
+  box-shadow: 0 0 0 34px rgba(219,250,228,.035), 0 0 0 70px rgba(219,250,228,.025);
+  animation: orbit-turn 34s linear infinite;
+}
+.welcome-banner::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 220px;
+  height: 220px;
+  right: 14%;
+  bottom: -180px;
+  border-radius: 50%;
+  background: rgba(177,236,197,.2);
+  filter: blur(4px);
+}
+.metric-card,.surface-card,.module-card,.marketing-platform-card,.marketing-capability,.marketing-steps article {
+  animation: card-enter .55s cubic-bezier(.2,.7,.2,1) both;
+}
+.metric-card:nth-child(2),.marketing-platform-card:nth-child(2),.marketing-capability:nth-child(2) { animation-delay: .06s; }
+.metric-card:nth-child(3),.marketing-platform-card:nth-child(3),.marketing-capability:nth-child(3) { animation-delay: .12s; }
+.metric-card:nth-child(4),.marketing-capability:nth-child(4) { animation-delay: .18s; }
+.module-card { transition: transform .24s cubic-bezier(.2,.7,.2,1), box-shadow .24s ease, border-color .24s ease; }
+.module-card:hover,.metric-card:hover,.surface-card:hover,.marketing-platform-card:hover,.marketing-capability:hover {
+  transform: translateY(-4px);
+  border-color: #d2e4d6;
+  box-shadow: 0 16px 34px rgba(30,73,46,.09);
+}
+.nav-link { transition: background .2s ease, color .2s ease, transform .2s ease; }
+.nav-link:hover { transform: translateX(3px); background: rgba(255,255,255,.07); }
+.marketing-site { position: relative; isolation: isolate; }
+.marketing-hero { isolation: isolate; overflow: hidden; }
+.marketing-hero::before,.marketing-hero::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+}
+.marketing-hero::before {
+  width: 410px;
+  height: 410px;
+  top: -225px;
+  right: 9%;
+  border: 1px solid rgba(91,151,105,.18);
+  box-shadow: 0 0 0 38px rgba(91,151,105,.035), 0 0 0 82px rgba(91,151,105,.025);
+  animation: orbit-turn 42s linear infinite;
+}
+.marketing-hero::after {
+  width: 230px;
+  height: 230px;
+  right: 5%;
+  bottom: -160px;
+  background: rgba(176,215,181,.3);
+  filter: blur(55px);
+  animation: ambient-drift 12s ease-in-out infinite alternate;
+}
+.marketing-hero-copy,.marketing-hero-visual { position: relative; z-index: 1; }
+.marketing-orbit-a { animation: orbit-breathe 9s ease-in-out infinite alternate; }
+.marketing-orbit-b { animation: orbit-breathe 12s ease-in-out infinite alternate-reverse; }
+.marketing-product-window { animation: window-float 7s ease-in-out infinite; }
+.marketing-float-card { animation: card-float 5.5s ease-in-out infinite; }
+.marketing-float-label { animation: label-float 6s ease-in-out infinite; }
+.marketing-visual-glow { animation: glow-breathe 8s ease-in-out infinite alternate; }
+.marketing-platform,.marketing-capabilities,.marketing-industries,.marketing-how { position: relative; }
+.marketing-platform::before,.marketing-how::before {
+  content: "";
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  top: 12%;
+  right: -130px;
+  border-radius: 50%;
+  background: rgba(184,218,190,.16);
+  filter: blur(65px);
+  pointer-events: none;
+}
+.marketing-final-cta { isolation: isolate; }
+.marketing-final-cta::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 320px;
+  height: 320px;
+  top: -220px;
+  right: 12%;
+  border: 1px solid rgba(218,245,223,.2);
+  border-radius: 50%;
+  box-shadow: 0 0 0 35px rgba(218,245,223,.035), 0 0 0 75px rgba(218,245,223,.025);
+  animation: orbit-turn 38s linear infinite reverse;
+}
+.marketing-button-primary,.marketing-button-light,.marketing-nav-cta,.auth-submit {
+  transition: transform .22s ease, box-shadow .22s ease, background .22s ease;
+}
+.marketing-button-primary:hover,.marketing-button-light:hover,.marketing-nav-cta:hover,.auth-submit:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 25px rgba(24,76,52,.2);
+}
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes card-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ambient-drift {
+  from { transform: translate3d(-12px,0,0) scale(.96); }
+  to { transform: translate3d(18px,15px,0) scale(1.06); }
+}
+@keyframes orbit-turn { to { transform: rotate(360deg); } }
+@keyframes orbit-breathe {
+  from { opacity: .5; transform: scale(.97) rotate(-5deg); }
+  to { opacity: 1; transform: scale(1.04) rotate(5deg); }
+}
+@keyframes window-float {
+  0%,100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-9px) rotate(-1deg); }
+}
+@keyframes card-float {
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes label-float {
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(6px); }
+}
+@keyframes glow-breathe {
+  from { opacity: .55; transform: scale(.92); }
+  to { opacity: 1; transform: scale(1.08); }
+}
+@media(max-width:700px) {
+  .marketing-hero::before { right: -210px; }
+  .marketing-hero::after { right: -100px; }
+  .marketing-platform::before,.marketing-how::before { display: none; }
+}
+@media(prefers-reduced-motion:reduce) {
+  html { scroll-behavior: auto; }
+  *,*::before,*::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
