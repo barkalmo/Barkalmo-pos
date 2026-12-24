@@ -52,7 +52,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const code = typeof p.code === "string" ? p.code.trim().toUpperCase() : "";
   const discountValue = decimal(p.discountValue);
   const minimumSubtotal = decimal(p.minimumSubtotal, "0");
-  const hasMaximumDiscount = p.maximumDiscount !== undefined && p.maximumDiscount !== null && p.maximumDiscount !== "";\n  const maximumDiscount = hasMaximumDiscount ? decimal(p.maximumDiscount) : null;
+  const hasMaximumDiscount = p.maximumDiscount !== undefined && p.maximumDiscount !== null && p.maximumDiscount !== "";
+  const maximumDiscount = hasMaximumDiscount ? decimal(p.maximumDiscount) : null;
   const startsAt = typeof p.startsAt === "string" ? new Date(p.startsAt) : new Date(NaN);
   const endsAt = p.endsAt === undefined || p.endsAt === null || p.endsAt === "" ? null : typeof p.endsAt === "string" ? new Date(p.endsAt) : new Date(NaN);
   const usageLimit = p.usageLimit === undefined || p.usageLimit === null || p.usageLimit === "" ? null : p.usageLimit;
