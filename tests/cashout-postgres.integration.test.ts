@@ -78,11 +78,10 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
       _sum: { amount: true },
     });
     const cashSales = paymentTotals.find((row) => row.method === "CASH")?._sum.amount?.toString() ?? "0";
-    const nonCashSales = paymentTotals.filter((row) => row.method !== "CASH")
-      .reduce((total, row) => total + Number(row._sum.amount ?? 0), 0);
+    const cardSales = paymentTotals.find((row) => row.method === "CARD")?._sum.amount?.toString() ?? "0";
 
     assert.equal(cashSales, "1200");
-    assert.equal(nonCashSales, 300);
+    assert.equal(cardSales, "300");
 
     const movementTotals = await prisma.cashMovement.groupBy({
       by: ["type"],
