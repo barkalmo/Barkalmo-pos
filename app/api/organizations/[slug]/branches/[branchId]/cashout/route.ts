@@ -76,7 +76,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const actor = await requireOrganizationBranchContext(slug, branchId);
     const canManageFinance = hasPermission(actor.permissions, "finance.manage");
     const canOperateTill = hasPermission(actor.permissions, "sales.create") || canManageFinance;
-    if (action === "movement" ? !canManageFinance : !canOperateTill) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    if (!canOperateTill) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
 
     if (action === "open") {
       const openingFloat = amount(payload.openingFloat);
