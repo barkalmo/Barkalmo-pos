@@ -121,8 +121,8 @@ export async function POST(
         promotionDiscount = promotion.discountType === "PERCENTAGE"
           ? subtotal.mul(promotion.discountValue).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
           : promotion.discountValue.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-        if (promotion.maximumDiscount) promotionDiscount = Prisma.Decimal.min(promotionDiscount, promotion.maximumDiscount);
-        promotionDiscount = Prisma.Decimal.min(promotionDiscount, subtotal);
+        if (promotion.maximumDiscount && promotionDiscount.greaterThan(promotion.maximumDiscount)) promotionDiscount = promotion.maximumDiscount;
+        if (promotionDiscount.greaterThan(subtotal)) promotionDiscount = subtotal;
         if (!promotionDiscount.isPositive() || promotionDiscount.greaterThanOrEqualTo(subtotal)) throw new Error("PROMOTION_DISCOUNT_EXCEEDS_SALE");
       }
       const amountAfterPromotion = subtotal.minus(promotionDiscount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
