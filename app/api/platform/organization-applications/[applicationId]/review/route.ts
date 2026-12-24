@@ -13,6 +13,8 @@ const OWNER_PERMISSIONS = [
   ["inventory.movement.create", "Record permitted inventory movements."],
   ["customers.read", "View organization customer records."],
   ["customers.manage", "Manage customer profiles and loyalty settings."],
+  ["promotions.read", "View organization promotions and offers."],
+  ["promotions.manage", "Create, edit and activate organization promotions."],
 ] as const;
 
 export async function POST(
