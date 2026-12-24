@@ -36,5 +36,7 @@ jobs:
         run: npm run lint
       - name: Type-check
         run: npm run typecheck
+      - name: Automated regression tests
+        run: npm test
       - name: Build application
         run: npm run build
