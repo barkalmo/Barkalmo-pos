@@ -8,8 +8,8 @@ type Product = { id: string; name: string; sku: string; unitPrice: string; unitO
 type CartLine = { product: Product; quantity: string };
 type Customer = { id: string; customerCode: string; displayName: string; phone: string | null; pointsBalance: number };
 type LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
-type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
-type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; loyaltyDiscount?: string; loyaltyPointsRedeemed?: number; customer?: { displayName: string; customerCode: string } | null; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
+type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; promotionDiscount: string; promotion: { name: string; code: string | null; discount: string } | null; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
+type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; loyaltyDiscount?: string; loyaltyPointsRedeemed?: number; promotionDiscount?: string; customer?: { displayName: string; customerCode: string } | null; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
 const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER"];
 const money = (value: string | number) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -20,7 +20,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram>({ enabled: false, earnPointsPerCurrency: "1", redemptionValuePerPoint: "0.01", minimumRedemptionPoints: 100 });
   const [customerId, setCustomerId] = useState("");
-  const [redeemPoints, setRedeemPoints] = useState("0");
+  const [redeemPoints, setRedeemPoints] = useState("0");\n  const [promotionCode, setPromotionCode] = useState("");
   const [history, setHistory] = useState<SaleHistory[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [search, setSearch] = useState("");
@@ -90,7 +90,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
       const response = await fetch(`${base}/sales`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ receiptNo, paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+        body: JSON.stringify({ receiptNo, paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Checkout could not be completed");
@@ -105,7 +105,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <div><Link href="/" className={styles.back}>← Workspace overview</Link><p className={styles.eyebrow}>BRANCH POINT OF SALE</p><h1>Checkout</h1><p className={styles.subtitle}>Scan or search products, build a cart, record payment and issue a receipt.</p></div>
+        <div><div className={styles.headerLinks}><Link href="/" className={styles.back}>← Workspace overview</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/promotions`} className={styles.back}>Manage promotions →</Link></div><p className={styles.eyebrow}>BRANCH POINT OF SALE</p><h1>Checkout</h1><p className={styles.subtitle}>Scan or search products, build a cart, record payment and issue a receipt.</p></div>
         <div className={styles.headerMeta}><span>Branch checkout</span><strong>{loading ? "Loading…" : `${products.length} catalogue items`}</strong></div>
       </header>
 
@@ -117,7 +117,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
         <p className={styles.receiptDate}>{new Date(receipt.createdAt).toLocaleString()} {receipt.customer ? `· ${receipt.customer.displayName} (${receipt.customer.customerCode})` : "· Walk-in customer"}</p>
         <div className={styles.receiptLines}>{receipt.lines.map((line) => <div key={line.productId}><span>{line.name}<small>{line.quantity} × KES {money(line.unitPrice)}</small></span><strong>KES {money(line.lineTotal)}</strong></div>)}</div>
         <div className={styles.receiptTotal}><span>Subtotal</span><strong>KES {money(receipt.subtotal)}</strong></div>
-        {receipt.loyaltyPointsRedeemed > 0 && <div className={styles.receiptTotal}><span>Loyalty discount · {receipt.loyaltyPointsRedeemed} pts</span><strong>− KES {money(receipt.loyaltyDiscount)}</strong></div>}
+        {receipt.promotion && <div className={styles.receiptTotal}><span>Promotion · {receipt.promotion.code}</span><strong>− KES {money(receipt.promotionDiscount)}</strong></div>}\n        {receipt.loyaltyPointsRedeemed > 0 && <div className={styles.receiptTotal}><span>Loyalty discount · {receipt.loyaltyPointsRedeemed} pts</span><strong>− KES {money(receipt.loyaltyDiscount)}</strong></div>}
         <div className={styles.receiptTotal}><span>Total paid</span><strong>KES {money(receipt.grandTotal)}</strong></div>
         {receipt.loyalty?.pointsEarned > 0 && <p className={styles.receiptFoot}>Loyalty points earned: +{receipt.loyalty.pointsEarned}</p>}
         <p className={styles.receiptFoot}>{receipt.payment.method.replace(/_/g, " ")}{receipt.payment.reference ? ` · ${receipt.payment.reference}` : ""}</p>
@@ -147,14 +147,14 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
           </div>)}</div>}
           <div className={styles.payment}>
             <label>Customer (optional)<select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>
-            {selectedCustomer && <p>{selectedCustomer.pointsBalance.toLocaleString()} loyalty points available for {selectedCustomer.displayName}.</p>}
+            {selectedCustomer && <p>{selectedCustomer.pointsBalance.toLocaleString()} loyalty points available for {selectedCustomer.displayName}.</p>}\n            <label>Promotion code (optional)<input value={promotionCode} onChange={(e) => setPromotionCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={40} placeholder="Enter offer code" /></label>
             {selectedCustomer && loyaltyProgram.enabled && <label>Redeem points (minimum {loyaltyProgram.minimumRedemptionPoints})<input type="number" min="0" max={selectedCustomer.pointsBalance} step="1" value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)} /><small>Estimated discount: KES {money(estimatedDiscount)}. Final eligibility is checked securely during checkout.</small></label>}
           </div>
-          <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div>{estimatedDiscount > 0 && <div><span>Loyalty discount</span><strong>− KES {money(estimatedDiscount)}</strong></div>}<div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(estimatedDue)}</strong></div></div>
+          <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div>{promotionCode && <div><span>Promotion</span><strong>Applied at checkout</strong></div>}{estimatedDiscount > 0 && <div><span>Loyalty discount</span><strong>− KES {money(estimatedDiscount)}</strong></div>}<div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(estimatedDue)}</strong></div></div>
           <div className={styles.payment}>
             <label>Payment method<select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
             {paymentMethod !== "CASH" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
-            <button type="button" className={styles.checkout} disabled={!cart.length || estimatedDue <= 0 || saving} onClick={checkout}>{saving ? "Processing sale…" : `Complete sale · KES ${money(estimatedDue)}`}</button>
+            <button type="button" className={styles.checkout} disabled={!cart.length || estimatedDue <= 0 || saving} onClick={checkout}>{saving ? "Processing sale…" : promotionCode ? "Complete sale · apply promotion" : `Complete sale · KES ${money(estimatedDue)}`}</button>
             <p>Prices are loaded from the organization catalogue. Inventory is checked and decremented on the server during checkout.</p>
           </div>
         </aside>
@@ -162,7 +162,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
 
       <section className={styles.history}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>TRANSACTION RECORDS</span><h2>Recent sales</h2></div><button type="button" className={styles.secondary} onClick={() => { setLoading(true); void load(); }} disabled={loading}>↻ Refresh</button></div>
-        {history.length === 0 ? <div className={styles.empty}>No completed sales are recorded for this branch yet.</div> : <div className={styles.historyTable}><table><thead><tr><th>Receipt</th><th>Date</th><th>Customer</th><th>Items</th><th>Payment</th><th>Loyalty</th><th>Total</th><th>Status</th></tr></thead><tbody>{history.map((sale) => <tr key={sale.id}><td className={styles.mono}>{sale.receiptNo}</td><td>{new Date(sale.createdAt).toLocaleString()}</td><td>{sale.customer?.displayName || "Walk-in"}</td><td>{sale.lines.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString("en-KE")}</td><td>{sale.payments.map((payment) => payment.method.replace(/_/g, " ")).join(", ")}</td><td>{sale.loyaltyPointsRedeemed ? `${sale.loyaltyPointsRedeemed} pts · −KES ${money(sale.loyaltyDiscount || "0")}` : "—"}</td><td><strong>KES {money(sale.grandTotal)}</strong></td><td><span className={styles.status}>{sale.status}</span></td></tr>)}</tbody></table></div>}
+        {history.length === 0 ? <div className={styles.empty}>No completed sales are recorded for this branch yet.</div> : <div className={styles.historyTable}><table><thead><tr><th>Receipt</th><th>Date</th><th>Customer</th><th>Items</th><th>Payment</th><th>Loyalty</th><th>Total</th><th>Status</th></tr></thead><tbody>{history.map((sale) => <tr key={sale.id}><td className={styles.mono}>{sale.receiptNo}</td><td>{new Date(sale.createdAt).toLocaleString()}</td><td>{sale.customer?.displayName || "Walk-in"}</td><td>{sale.lines.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString("en-KE")}</td><td>{sale.payments.map((payment) => payment.method.replace(/_/g, " ")).join(", ")}</td><td>{sale.promotionDiscount && Number(sale.promotionDiscount) > 0 ? `Promo −KES ${money(sale.promotionDiscount)}` : ""}{sale.loyaltyPointsRedeemed ? ` · ${sale.loyaltyPointsRedeemed} pts` : ""}{!sale.promotionDiscount && !sale.loyaltyPointsRedeemed ? "—" : ""}</td><td><strong>KES {money(sale.grandTotal)}</strong></td><td><span className={styles.status}>{sale.status}</span></td></tr>)}</tbody></table></div>}
       </section>
       <p className={styles.footnote}>Checkout uses server-calculated catalogue prices. Customer selection is optional; when loyalty is enabled, redemption, points accrual, payment, stock deductions, sale lines and audit event commit together or roll back together. Discounts outside loyalty, configurable tax, split tender, refunds and offline synchronization remain future work.</p>
     </main>
