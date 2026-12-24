@@ -40,7 +40,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
       setError(caught instanceof Error ? caught.message : "Unable to load promotions");
     } finally { setLoading(false); }
   }, [base]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
   async function createPromotion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
