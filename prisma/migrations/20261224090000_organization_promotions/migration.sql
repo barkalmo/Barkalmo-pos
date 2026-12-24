@@ -87,3 +87,16 @@ FOR EACH ROW EXECUTE FUNCTION barkalmo_guard_promotion_redemption_tenant();
 CREATE TRIGGER "Promotion_organization_immutable"
 BEFORE UPDATE OF "organizationId" ON "Promotion"
 FOR EACH ROW EXECUTE FUNCTION barkalmo_prevent_tenant_reassignment();
+
+INSERT INTO "Permission" ("id", "code", "description")
+VALUES
+  ('perm_promotions_read', 'promotions.read', 'View organization promotions and offers.'),
+  ('perm_promotions_manage', 'promotions.manage', 'Create, edit and activate organization promotions.')
+ON CONFLICT ("code") DO UPDATE SET "description" = EXCLUDED."description";
+
+INSERT INTO "RolePermission" ("id", "roleId", "permissionId")
+SELECT 'roleperm_' || md5(r.id || p.id), r.id, p.id
+FROM "Role" r
+JOIN "Permission" p ON p."code" IN ('promotions.read', 'promotions.manage')
+WHERE r."key" = 'owner'
+ON CONFLICT ("roleId", "permissionId") DO NOTHING;
