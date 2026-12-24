@@ -8,7 +8,8 @@ type OrderLine = { id: string; productName: string; sku: string; quantity: strin
 type Order = {
   id: string; reference: string; customerName: string; customerPhone: string; customerEmail: string | null;
   fulfillmentType: "PICKUP" | "DELIVERY"; deliveryAddress: string | null; customerNote: string | null;
-  status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;\n  paymentStatus: "PENDING" | "PAID_VERIFIED" | "FAILED" | "REFUNDED"; paymentReference: string | null;
+  status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;
+  paymentStatus: "PENDING" | "PAID_VERIFIED" | "FAILED" | "REFUNDED"; paymentReference: string | null;
   createdAt: string; lines: OrderLine[];
 };
 const money = (value: string) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -36,14 +37,21 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
   async function update(order: Order, status: string) {
     setBusy(order.id); setError(""); setNotice("");
     try {
+      const paymentReference = status === "PAYMENT_VERIFIED"
+        ? window.prompt("Enter the transaction reference only after independently verifying payment.") : null;
+      if (status === "PAYMENT_VERIFIED" && !paymentReference?.trim()) return;
+      const nextStatus = status === "PAYMENT_VERIFIED" ? order.status : status;
+      const payload = status === "PAYMENT_VERIFIED"
+        ? { status: nextStatus, paymentStatus: "PAID_VERIFIED", paymentReference }
+        : { status: nextStatus };
       const response = await fetch(`${base}?orderId=${encodeURIComponent(order.id)}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Order status could not be updated.");
-      setNotice(`Order ${order.reference} moved to ${labels[status as Order["status"]]}.`);
+      if (!response.ok) throw new Error(result.error || "Order could not be updated.");
+      setNotice(status === "PAYMENT_VERIFIED" ? `Payment recorded for order ${order.reference}.` : `Order ${order.reference} moved to ${labels[status as Order["status"]]}.`);
       await load();
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Order status could not be updated."); }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Order could not be updated."); }
     finally { setBusy(""); }
   }
 
