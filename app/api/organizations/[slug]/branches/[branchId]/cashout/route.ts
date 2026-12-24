@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
+import { calculateCashVariance, calculateExpectedCash } from "@/lib/domain/cashout-calculation";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -57,7 +58,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     });
     const paidIn = movementTotals.find((m) => m.type === "PAID_IN")?._sum.amount ?? new Prisma.Decimal(0);
     const paidOut = movementTotals.find((m) => m.type === "PAID_OUT")?._sum.amount ?? new Prisma.Decimal(0);
-    const expectedCash = shift.openingFloat.plus(cashSales).plus(paidIn).minus(paidOut);
+    const expectedCash = new Prisma.Decimal(calculateExpectedCash({
+      openingFloat: shift.openingFloat.toString(), cashSales: cashSales.toString(),
+      paidIn: paidIn.toString(), paidOut: paidOut.toString(),
+    }));
     return NextResponse.json({
       shift: serialize(shift),
       totals: { cashSales: cashSales.toString(), nonCash, paidIn: paidIn.toString(), paidOut: paidOut.toString(), expectedCash: expectedCash.toString() },
@@ -138,8 +142,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const paidIn = movements.find((m) => m.type === "PAID_IN")?._sum.amount ?? new Prisma.Decimal(0);
       const paidOut = movements.find((m) => m.type === "PAID_OUT")?._sum.amount ?? new Prisma.Decimal(0);
       const cashSales = payments._sum.amount ?? new Prisma.Decimal(0);
-      const expectedCash = current.openingFloat.plus(cashSales).plus(paidIn).minus(paidOut);
-      const variance = countedCash.minus(expectedCash);
+      const expectedCash = new Prisma.Decimal(calculateExpectedCash({
+        openingFloat: current.openingFloat.toString(), cashSales: cashSales.toString(),
+        paidIn: paidIn.toString(), paidOut: paidOut.toString(),
+      }));
+      const variance = new Prisma.Decimal(calculateCashVariance(countedCash.toString(), expectedCash.toString()));
       const result = await tx.cashierShift.updateMany({
         where: { id: shift.id, status: "OPEN" },
         data: { status: "CLOSED", closedById: actor.userId, closedAt: new Date(), countedCash, expectedCash, variance, closingNote: closingNote || null },
