@@ -68,13 +68,13 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
     await prisma.cashMovement.createMany({
       data: [
         { shiftId: shiftId!, actorUserId: cashierId!, type: "PAID_IN", amount: "100.00", reason: "Test float top-up" },
-        { shiftId, actorUserId: cashierId, type: "PAID_OUT", amount: "50.00", reason: "Test petty cash" },
+        { shiftId: shiftId!, actorUserId: cashierId!, type: "PAID_OUT", amount: "50.00", reason: "Test petty cash" },
       ],
     });
 
     const paymentTotals = await prisma.payment.groupBy({
       by: ["method"],
-      where: { sale: { cashierShiftId: shiftId, status: "COMPLETED" } },
+      where: { sale: { cashierShiftId: shiftId!, status: "COMPLETED" } },
       _sum: { amount: true },
     });
     const cashSales = paymentTotals.find((row) => row.method === "CASH")?._sum.amount?.toString() ?? "0";
@@ -85,7 +85,7 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
 
     const movementTotals = await prisma.cashMovement.groupBy({
       by: ["type"],
-      where: { shiftId },
+      where: { shiftId: shiftId! },
       _sum: { amount: true },
     });
     const paidIn = movementTotals.find((row) => row.type === "PAID_IN")?._sum.amount?.toString() ?? "0";
@@ -105,10 +105,10 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
 
     const closed = await prisma.$transaction(async (tx) => {
       const result = await tx.cashierShift.updateMany({
-        where: { id: shiftId, status: "OPEN" },
+        where: { id: shiftId!, status: "OPEN" },
         data: {
           status: "CLOSED",
-          closedById: cashierId,
+          closedById: cashierId!,
           closedAt: new Date(),
           countedCash,
           expectedCash,
@@ -155,7 +155,7 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
       await prisma.cashierShift.deleteMany({ where: { id: shiftId } });
     }
     if (branchId) {
-      await prisma.sale.deleteMany({ where: { branchId } });
+      await prisma.sale.deleteMany({ where: { branchId: branchId! } });
       await prisma.cashierShift.deleteMany({ where: { branchId } });
       await prisma.branch.deleteMany({ where: { id: branchId } });
     }
