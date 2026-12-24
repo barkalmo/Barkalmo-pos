@@ -153,7 +153,7 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
     const cashSales = paymentTotals.find((row) => row.method === "CASH")?._sum.amount?.toString() ?? "0";
     const cardSales = paymentTotals.find((row) => row.method === "CARD")?._sum.amount?.toString() ?? "0";
 
-    assert.equal(cashSales, "1200");
+    assert.equal(cashSales, "1230");
     assert.equal(cardSales, "300");
 
     const movementTotals = await prisma.cashMovement.groupBy({
@@ -174,7 +174,7 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
 
     const countedCash = "2240.00";
     const variance = calculateCashVariance(countedCash, expectedCash);
-    assert.equal(variance, "-10.00");
+    assert.equal(variance, "-40.00");
 
     const closed = await prisma.$transaction(async (tx) => {
       const result = await tx.cashierShift.updateMany({
@@ -205,7 +205,7 @@ test("PostgreSQL cashier shift, payments and cash movements persist with correct
 
     assert.equal(closed.status, "CLOSED");
     assert.equal(closed.expectedCash?.toString(), "2280");
-    assert.equal(closed.variance?.toString(), "-10");
+    assert.equal(closed.variance?.toString(), "-40");
 
     const audit = await prisma.auditEvent.findFirst({
       where: { organizationId: organizationId!, action: "cashier_shift.closed", entityId: shiftId! },
