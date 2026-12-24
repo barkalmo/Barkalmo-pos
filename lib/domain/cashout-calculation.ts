@@ -13,9 +13,6 @@ export function calculateExpectedCash(inputs: CashDrawerInputs): string {
   const incoming = decimalToInteger(inputs.paidIn, 2);
   const outgoing = decimalToInteger(inputs.paidOut, 2);
   const expected = opening + sales + incoming - outgoing;
-  if (expected < 0n) {
-    throw new Error("Cash drawer expected balance cannot be negative");
-  }
   return formatIntegerDecimal(expected, 2);
 }
 
