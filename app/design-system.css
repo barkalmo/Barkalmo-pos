@@ -392,3 +392,9 @@ body::before {
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep decorative layers above the page canvas but below interactive content. */
+body::before { z-index: 0; }
+.app-shell,.marketing-site { position: relative; z-index: 1; }
+.app-shell::before { z-index: 0; }
+.sidebar,.main-area { position: relative; z-index: 1; }
