@@ -1,0 +1,92 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@/generated/prisma/client";
+import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
+import { hasPermission } from "@/lib/domain/access-control";
+import { prisma } from "@/lib/prisma";
+
+export const runtime = "nodejs";
+function originAllowed(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  try { return new URL(origin).origin === request.nextUrl.origin; } catch { return false; }
+}
+function decimal(value: unknown, fallback?: string) {
+  const input = value === undefined && fallback !== undefined ? fallback : value;
+  if (typeof input !== "string" || !/^\d{1,12}(?:\.\d{1,4})?$/.test(input)) return null;
+  try { return new Prisma.Decimal(input); } catch { return null; }
+}
+function failure(error: unknown, fallback: string) {
+  if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return NextResponse.json({ error: "A promotion with this code already exists in the organization." }, { status: 409 });
+  return NextResponse.json({ error: fallback }, { status: 500 });
+}
+
+export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+  const { slug, branchId } = await params;
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "promotions.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const promotions = await prisma.promotion.findMany({
+      where: { organizationId: actor.organizationId },
+      orderBy: [{ active: "desc" }, { startsAt: "desc" }],
+      include: { _count: { select: { redemptions: true } } },
+    });
+    return NextResponse.json({ promotions: promotions.map(p => ({
+      id: p.id, name: p.name, code: p.code, discountType: p.discountType,
+      discountValue: p.discountValue.toString(), minimumSubtotal: p.minimumSubtotal.toString(),
+      maximumDiscount: p.maximumDiscount?.toString() ?? null, startsAt: p.startsAt.toISOString(),
+      endsAt: p.endsAt?.toISOString() ?? null, usageLimit: p.usageLimit, active: p.active,
+      redeemedCount: p._count.redemptions, createdAt: p.createdAt.toISOString(),
+    })) });
+  } catch (error) { return failure(error, "Unable to load promotions"); }
+}
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+  if (!originAllowed(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
+  const { slug, branchId } = await params;
+  let body: unknown;
+  try { body = await request.json(); } catch { return NextResponse.json({ error: "Valid JSON is required" }, { status: 400 }); }
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Promotion details are required" }, { status: 400 });
+  const p = body as Record<string, unknown>;
+  const name = typeof p.name === "string" ? p.name.trim() : "";
+  const code = typeof p.code === "string" ? p.code.trim().toUpperCase() : "";
+  const discountValue = decimal(p.discountValue);
+  const minimumSubtotal = decimal(p.minimumSubtotal, "0");
+  const maximumDiscount = p.maximumDiscount === undefined || p.maximumDiscount === null || p.maximumDiscount === "" ? null : decimal(p.maximumDiscount);
+  const startsAt = typeof p.startsAt === "string" ? new Date(p.startsAt) : new Date(NaN);
+  const endsAt = p.endsAt === undefined || p.endsAt === null || p.endsAt === "" ? null : typeof p.endsAt === "string" ? new Date(p.endsAt) : new Date(NaN);
+  const usageLimit = p.usageLimit === undefined || p.usageLimit === null || p.usageLimit === "" ? null : p.usageLimit;
+  if (name.length < 2 || name.length > 100 || !/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(code) ||
+      (p.discountType !== "PERCENTAGE" && p.discountType !== "FIXED_AMOUNT") ||
+      !discountValue?.isPositive() || !minimumSubtotal || minimumSubtotal.isNegative() ||
+      (maximumDiscount !== null && !maximumDiscount?.isPositive()) ||
+      (p.discountType === "PERCENTAGE" && discountValue.greaterThan(100)) ||
+      !Number.isFinite(startsAt.getTime()) || (endsAt && (!Number.isFinite(endsAt.getTime()) || endsAt <= startsAt)) ||
+      (usageLimit !== null && (!Number.isInteger(usageLimit) || Number(usageLimit) < 1 || Number(usageLimit) > 10000000))) {
+    return NextResponse.json({ error: "Enter a valid name, unique code, discount, date range and optional usage limit." }, { status: 400 });
+  }
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "promotions.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const promotion = await prisma.$transaction(async tx => {
+      const created = await tx.promotion.create({ data: {
+        organizationId: actor.organizationId, name, code,
+        discountType: p.discountType as "PERCENTAGE" | "FIXED_AMOUNT",
+        discountValue, minimumSubtotal, maximumDiscount, startsAt, endsAt,
+        usageLimit: usageLimit === null ? null : Number(usageLimit), active: true,
+      } });
+      await tx.auditEvent.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
+        action: "promotion.created", entityType: "Promotion", entityId: created.id,
+        metadata: { name, code, discountType: created.discountType, discountValue: created.discountValue.toString() },
+      } });
+      return created;
+    });
+    return NextResponse.json({ promotion: {
+      id: promotion.id, name: promotion.name, code: promotion.code, discountType: promotion.discountType,
+      discountValue: promotion.discountValue.toString(), minimumSubtotal: promotion.minimumSubtotal.toString(),
+      maximumDiscount: promotion.maximumDiscount?.toString() ?? null, startsAt: promotion.startsAt.toISOString(),
+      endsAt: promotion.endsAt?.toISOString() ?? null, usageLimit: promotion.usageLimit, active: promotion.active, redeemedCount: 0,
+    } }, { status: 201 });
+  } catch (error) { return failure(error, "Unable to create promotion"); }
+}
