@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Barkalmo Cloud POS | Business workspace",
-  description: "A unified cloud workspace for point of sale, inventory, sales and business operations.",
+  title: "Barkalmo Cloud POS | Run your business. Grow with clarity.",
+  description: "Bring point of sale, inventory, staff, customers, promotions and online orders into one connected workspace for your organisation.",
   applicationName: "Barkalmo Cloud POS",
 };
 
