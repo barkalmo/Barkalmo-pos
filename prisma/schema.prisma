@@ -610,6 +610,7 @@ model OnlineStockReservation {
   expiresAt      DateTime?
   releasedAt     DateTime?
   consumedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   order          OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   branch         Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
   product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
