@@ -1,0 +1,162 @@
+import { NextRequest, NextResponse } from "next/server";
+import { OnlineOrderStatus, Prisma } from "@/generated/prisma/client";
+import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
+import { hasPermission } from "@/lib/domain/access-control";
+import { prisma } from "@/lib/prisma";
+
+export const runtime = "nodejs";
+
+function originAllowed(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  try { return new URL(origin).origin === request.nextUrl.origin; } catch { return false; }
+}
+function failure(error: unknown) {
+  if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
+  return NextResponse.json({ error: "Unable to process online orders." }, { status: 500 });
+}
+
+export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+  const { slug, branchId } = await params;
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "online_orders.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const orders = await prisma.onlineOrder.findMany({
+      where: { organizationId: actor.organizationId, branchId: actor.branchId },
+      orderBy: [{ createdAt: "desc" }],
+      take: 100,
+      include: { lines: { orderBy: { createdAt: "asc" }, select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } } },
+    });
+    return NextResponse.json({ orders: orders.map(order => ({
+      id: order.id, reference: order.id.slice(-8).toUpperCase(), customerName: order.customerName,
+      customerPhone: order.customerPhone, customerEmail: order.customerEmail,
+      fulfillmentType: order.fulfillmentType, deliveryAddress: order.deliveryAddress,
+      customerNote: order.customerNote, status: order.status, subtotal: order.subtotal.toString(),
+      total: order.total.toString(), paymentStatus: order.paymentStatus, paymentReference: order.paymentReference, createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString(),
+      lines: order.lines.map(line => ({ ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString() })),
+    })) });
+  } catch (error) { return failure(error); }
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+  if (!originAllowed(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
+  const { slug, branchId } = await params;
+  let body: unknown;
+  try { body = await request.json(); } catch { return NextResponse.json({ error: "A valid update is required." }, { status: 400 }); }
+  const status = body && typeof body === "object" ? (body as Record<string, unknown>).status : null;
+  if (typeof status !== "string" || !Object.values(OnlineOrderStatus).includes(status as OnlineOrderStatus)) {
+    return NextResponse.json({ error: "Choose a valid order status." }, { status: 400 });
+  }
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "online_orders.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const orderId = request.nextUrl.searchParams.get("orderId");
+    if (!orderId) return NextResponse.json({ error: "Order reference is required." }, { status: 400 });
+    const current = await prisma.onlineOrder.findFirst({ where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId }, select: { id: true, status: true } });
+    if (!current) return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    const allowed: Record<OnlineOrderStatus, OnlineOrderStatus[]> = {
+      NEW: ["CONFIRMED", "CANCELLED"],
+      CONFIRMED: ["READY", "CANCELLED"],
+      READY: ["FULFILLED", "CANCELLED"],
+      FULFILLED: [],
+      CANCELLED: [],
+    };
+    if (status !== current.status && !allowed[current.status].includes(status as OnlineOrderStatus)) {
+      return NextResponse.json({ error: "That status change is not allowed for this order." }, { status: 409 });
+    }
+    const paymentStatus = body && typeof body === "object" ? (body as Record<string, unknown>).paymentStatus : null;
+    const paymentReference = body && typeof body === "object" && typeof (body as Record<string, unknown>).paymentReference === "string"
+      ? ((body as Record<string, unknown>).paymentReference as string).trim().slice(0, 120) : "";
+    if (paymentStatus !== null && paymentStatus !== undefined &&
+        (paymentStatus !== "PAID_VERIFIED" || !paymentReference)) {
+      return NextResponse.json({ error: "A verified payment must include its transaction reference." }, { status: 400 });
+    }
+    if (paymentStatus === "PAID_VERIFIED" && current.status === "CANCELLED") {
+      return NextResponse.json({ error: "Cancelled orders cannot be marked as paid." }, { status: 409 });
+    }
+    const updated = await prisma.$transaction(async tx => {
+      if (paymentStatus === "PAID_VERIFIED") {
+        await tx.onlineOrder.updateMany({
+          where: { id: current.id, organizationId: actor.organizationId, branchId: actor.branchId },
+          data: { paymentStatus: "PAID_VERIFIED", paymentReference, paymentVerifiedAt: new Date() },
+        });
+        await tx.auditEvent.create({ data: {
+          organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
+          action: "online_order.payment_manually_verified", entityType: "OnlineOrder", entityId: current.id,
+          metadata: { paymentReference },
+        } });
+      }
+      if (status === "CONFIRMED" && current.status === "NEW") {
+        const lines = await tx.onlineOrderLine.findMany({
+          where: { orderId: current.id, organizationId: actor.organizationId },
+          select: { productId: true, quantity: true, productName: true },
+        });
+        for (const line of lines) {
+          const product = await tx.product.findFirst({
+            where: { id: line.productId, organizationId: actor.organizationId },
+            select: { trackInventory: true },
+          });
+          if (!product || !product.trackInventory) continue;
+          const balance = await tx.inventoryBalance.findUnique({
+            where: { branchId_productId: { branchId: actor.branchId, productId: line.productId } },
+            select: { quantity: true },
+          });
+          const active = await tx.onlineStockReservation.aggregate({
+            where: { organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId, status: "ACTIVE",
+              OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+            _sum: { quantity: true },
+          });
+          const reserved = active._sum.quantity ?? new Prisma.Decimal(0);
+          if (!balance || balance.quantity.sub(reserved).lt(line.quantity)) throw new Error("ONLINE_ORDER_STOCK_UNAVAILABLE");
+          await tx.onlineStockReservation.create({ data: {
+            organizationId: actor.organizationId, orderId: current.id, branchId: actor.branchId,
+            productId: line.productId, quantity: line.quantity,
+          } });
+        }
+      }
+      if (status === "CANCELLED") {
+        await tx.onlineStockReservation.updateMany({
+          where: { orderId: current.id, organizationId: actor.organizationId, status: "ACTIVE" },
+          data: { status: "RELEASED", releasedAt: new Date() },
+        });
+      }
+      if (status === "FULFILLED") {
+        const reservations = await tx.onlineStockReservation.findMany({
+          where: { orderId: current.id, organizationId: actor.organizationId, status: "ACTIVE" },
+        });
+        for (const reservation of reservations) {
+          const changed = await tx.inventoryBalance.updateMany({
+            where: { branchId: actor.branchId, productId: reservation.productId, quantity: { gte: reservation.quantity } },
+            data: { quantity: { decrement: reservation.quantity } },
+          });
+          if (changed.count !== 1) throw new Error("ONLINE_ORDER_STOCK_UNAVAILABLE");
+          await tx.inventoryMovement.create({ data: {
+            organizationId: actor.organizationId, branchId: actor.branchId, productId: reservation.productId,
+            actorUserId: actor.userId, type: "SALE", quantity: reservation.quantity.neg(),
+            referenceType: "ONLINE_ORDER", referenceId: current.id,
+            idempotencyKey: "online-order:" + current.id + ":" + reservation.productId,
+            note: "Online order fulfilment",
+          } });
+          await tx.onlineStockReservation.update({ where: { id: reservation.id }, data: { status: "CONSUMED", consumedAt: new Date() } });
+        }
+      }
+      const result = await tx.onlineOrder.updateMany({
+        where: { id: current.id, organizationId: actor.organizationId, branchId: actor.branchId, status: current.status },
+        data: { status: status as OnlineOrderStatus },
+      });
+      if (result.count !== 1) throw new Error("ORDER_STATUS_CONFLICT");
+      await tx.auditEvent.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
+        action: "online_order.status_changed", entityType: "OnlineOrder", entityId: current.id,
+        metadata: { from: current.status, to: status },
+      } });
+      return tx.onlineOrder.findUniqueOrThrow({ where: { id: current.id }, select: { id: true, status: true, updatedAt: true } });
+    }, { isolationLevel: "Serializable" });
+    return NextResponse.json({ order: { id: updated.id, status: updated.status, updatedAt: updated.updatedAt.toISOString() } });
+  } catch (error) {
+    if (error instanceof Error && error.message === "ONLINE_ORDER_STOCK_UNAVAILABLE") return NextResponse.json({ error: "There is not enough available stock to reserve or fulfil this order." }, { status: 409 });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "Inventory changed during this operation. Refresh the order and try again." }, { status: 409 });
+    if (error instanceof Error && error.message === "ORDER_STATUS_CONFLICT") return NextResponse.json({ error: "This order was updated by another staff member. Refresh and try again." }, { status: 409 });
+    return failure(error);
+  }
+}

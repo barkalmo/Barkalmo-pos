@@ -19,6 +19,37 @@ enum OrganizationApplicationStatus {
   REJECTED
 }
 
+enum PromotionDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum OnlineOrderStatus {
+  NEW
+  CONFIRMED
+  READY
+  FULFILLED
+  CANCELLED
+}
+
+enum OnlineFulfillmentType {
+  PICKUP
+  DELIVERY
+}
+
+enum OnlineStockReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+enum OnlineOrderPaymentStatus {
+  PENDING
+  PAID_VERIFIED
+  FAILED
+  REFUNDED
+}
+
 enum LoyaltyTransactionType {
   EARN
   REDEEM
@@ -129,6 +160,10 @@ model Organization {
   customers Customer[]
   loyaltyProgram LoyaltyProgram?
   loyaltyTransactions LoyaltyTransaction[]
+  promotions Promotion[]
+  promotionRedemptions PromotionRedemption[]
+  onlineOrders OnlineOrder[]
+  onlineStockReservations OnlineStockReservation[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -223,6 +258,8 @@ model Branch {
   inventory          InventoryBalance[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
+  onlineOrders       OnlineOrder[]
+  onlineStockReservations OnlineStockReservation[]
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
   createdAt          DateTime            @default(now())
@@ -248,6 +285,8 @@ model Product {
   inventory       InventoryBalance[]
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
+  onlineOrderLines OnlineOrderLine[]
+  onlineStockReservations OnlineStockReservation[]
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@unique([organizationId, sku])
@@ -335,6 +374,8 @@ model Sale {
   grandTotal  Decimal     @db.Decimal(18, 2)
   loyaltyDiscount Decimal @default(0) @db.Decimal(18, 2)
   loyaltyPointsRedeemed Int @default(0)
+  promotionDiscount Decimal @default(0) @db.Decimal(18, 2)
+  promotionRedemption PromotionRedemption?
   branch      Branch      @relation(fields: [branchId], references: [id])
   lines       SaleLine[]
   payments    Payment[]
@@ -451,6 +492,7 @@ model Customer {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   sales          Sale[]
   loyaltyEntries LoyaltyTransaction[]
+  promotionRedemptions PromotionRedemption[]
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   @@unique([organizationId, id])
@@ -458,6 +500,45 @@ model Customer {
   @@index([organizationId, status, displayName])
   @@index([organizationId, email])
   @@index([organizationId, phone])
+}
+
+model Promotion {
+  id             String @id @default(cuid())
+  organizationId String
+  name           String
+  code           String?
+  discountType   PromotionDiscountType
+  discountValue  Decimal @db.Decimal(12, 4)
+  minimumSubtotal Decimal @default(0) @db.Decimal(18, 2)
+  maximumDiscount Decimal? @db.Decimal(18, 2)
+  startsAt       DateTime
+  endsAt         DateTime?
+  usageLimit     Int?
+  active         Boolean @default(true)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  redemptions    PromotionRedemption[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@unique([organizationId, code])
+  @@index([organizationId, active, startsAt, endsAt])
+}
+
+model PromotionRedemption {
+  id             String @id @default(cuid())
+  organizationId String
+  promotionId    String
+  saleId         String @unique
+  customerId     String?
+  discountAmount Decimal @db.Decimal(18, 2)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  promotion      Promotion @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  sale           Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  @@unique([organizationId, promotionId, saleId])
+  @@index([organizationId, promotionId, createdAt])
+  @@index([customerId, createdAt])
 }
 
 model LoyaltyProgram {
@@ -488,4 +569,71 @@ model LoyaltyTransaction {
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, customerId, createdAt])
   @@index([saleId])
+}
+
+
+model OnlineOrder {
+  id               String @id @default(cuid())
+  organizationId   String
+  branchId         String
+  customerName     String
+  customerPhone    String
+  customerEmail    String?
+  fulfillmentType OnlineFulfillmentType
+  deliveryAddress String?
+  customerNote     String?
+  status           OnlineOrderStatus @default(NEW)
+  subtotal         Decimal @db.Decimal(18, 2)
+  total            Decimal @db.Decimal(18, 2)
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch           Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  lines            OnlineOrderLine[]
+  stockReservations OnlineStockReservation[]
+  paymentStatus    OnlineOrderPaymentStatus @default(PENDING)
+  paymentReference String?
+  paymentVerifiedAt DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@index([organizationId, branchId, status, createdAt])
+  @@index([customerPhone, createdAt])
+}
+
+model OnlineStockReservation {
+  id             String @id @default(cuid())
+  organizationId String
+  orderId        String
+  branchId       String
+  productId      String
+  quantity       Decimal @db.Decimal(18, 3)
+  status         OnlineStockReservationStatus @default(ACTIVE)
+  expiresAt      DateTime?
+  releasedAt     DateTime?
+  consumedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  order          OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([orderId, productId])
+  @@index([organizationId, branchId, productId, status])
+  @@index([expiresAt, status])
+}
+
+model OnlineOrderLine {
+  id             String @id @default(cuid())
+  organizationId String
+  orderId        String
+  productId      String
+  productName    String
+  sku            String
+  quantity       Decimal @db.Decimal(18, 3)
+  unitPrice      Decimal @db.Decimal(18, 2)
+  lineTotal      Decimal @db.Decimal(18, 2)
+  order          OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  @@index([orderId])
+  @@index([organizationId, productId])
 }

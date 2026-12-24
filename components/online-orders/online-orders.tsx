@@ -1,0 +1,83 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import styles from "./online-orders.module.css";
+
+type OrderLine = { id: string; productName: string; sku: string; quantity: string; unitPrice: string; lineTotal: string };
+type Order = {
+  id: string; reference: string; customerName: string; customerPhone: string; customerEmail: string | null;
+  fulfillmentType: "PICKUP" | "DELIVERY"; deliveryAddress: string | null; customerNote: string | null;
+  status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;
+  paymentStatus: "PENDING" | "PAID_VERIFIED" | "FAILED" | "REFUNDED"; paymentReference: string | null;
+  createdAt: string; lines: OrderLine[];
+};
+const money = (value: string) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const labels: Record<Order["status"], string> = { NEW: "New", CONFIRMED: "Confirmed", READY: "Ready", FULFILLED: "Fulfilled", CANCELLED: "Cancelled" };
+
+export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
+  const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/online-orders`, [organizationSlug, branchId]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [filter, setFilter] = useState("ALL");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch(base, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to load online orders.");
+      setOrders(result.orders || []);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load online orders."); }
+    finally { setLoading(false); }
+  }, [base]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+
+  async function update(order: Order, status: string) {
+    setBusy(order.id); setError(""); setNotice("");
+    try {
+      const paymentReference = status === "PAYMENT_VERIFIED"
+        ? window.prompt("Enter the transaction reference only after independently verifying payment.") : null;
+      if (status === "PAYMENT_VERIFIED" && !paymentReference?.trim()) return;
+      const nextStatus = status === "PAYMENT_VERIFIED" ? order.status : status;
+      const payload = status === "PAYMENT_VERIFIED"
+        ? { status: nextStatus, paymentStatus: "PAID_VERIFIED", paymentReference }
+        : { status: nextStatus };
+      const response = await fetch(`${base}?orderId=${encodeURIComponent(order.id)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Order could not be updated.");
+      setNotice(status === "PAYMENT_VERIFIED" ? `Payment recorded for order ${order.reference}.` : `Order ${order.reference} moved to ${labels[status as Order["status"]]}.`);
+      await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Order could not be updated."); }
+    finally { setBusy(""); }
+  }
+
+  const visible = orders.filter(order => filter === "ALL" || order.status === filter);
+  const counts = { NEW: orders.filter(o => o.status === "NEW").length, CONFIRMED: orders.filter(o => o.status === "CONFIRMED").length, READY: orders.filter(o => o.status === "READY").length };
+  function actions(order: Order) {
+    if (order.status === "NEW") return <><button onClick={() => void update(order, "CONFIRMED")} disabled={busy === order.id}>Confirm order</button><button className={styles.cancel} onClick={() => void update(order, "CANCELLED")} disabled={busy === order.id}>Cancel</button></>;
+    if (order.status === "CONFIRMED") return <><button onClick={() => void update(order, "READY")} disabled={busy === order.id}>Mark ready</button><button className={styles.cancel} onClick={() => void update(order, "CANCELLED")} disabled={busy === order.id}>Cancel</button></>;
+    if (order.status === "READY") return <><button onClick={() => void update(order, "FULFILLED")} disabled={busy === order.id}>Mark fulfilled</button>{order.paymentStatus !== "PAID_VERIFIED" && <button className={styles.refresh} onClick={() => void update(order, "PAYMENT_VERIFIED")} disabled={busy === order.id}>Record verified payment</button>}</>;
+    return null;
+  }
+
+  return <main className={styles.page}>
+    <header className={styles.header}><div><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/checkout`} className={styles.back}>← Back to POS</Link><span className={styles.kicker}>CUSTOMER COMMERCE</span><h1>Online orders</h1><p>Review customer requests, confirm availability and manage fulfilment.</p></div><button className={styles.refresh} onClick={() => void load()}>↻ Refresh</button></header>
+    {error && <div className={styles.error} role="alert">{error}</div>}{notice && <div className={styles.success} role="status">{notice}</div>}
+    <section className={styles.metrics}><article><span>New orders</span><strong>{counts.NEW}</strong></article><article><span>Confirmed</span><strong>{counts.CONFIRMED}</strong></article><article><span>Ready for collection</span><strong>{counts.READY}</strong></article><article><span>All orders</span><strong>{orders.length}</strong></article></section>
+    <section className={styles.listCard}><div className={styles.listHead}><div><span className={styles.kicker}>BRANCH INBOX</span><h2>Order queue</h2></div><select value={filter} onChange={e => setFilter(e.target.value)}><option value="ALL">All orders</option><option value="NEW">New</option><option value="CONFIRMED">Confirmed</option><option value="READY">Ready</option><option value="FULFILLED">Fulfilled</option><option value="CANCELLED">Cancelled</option></select></div>
+      {loading ? <div className={styles.empty}>Loading orders…</div> : visible.length === 0 ? <div className={styles.empty}>No orders in this view yet. New customer requests will appear here.</div> :
+      <div className={styles.orders}>{visible.map(order => <article className={styles.order} key={order.id}>
+        <div className={styles.orderTop}><div><span className={styles.orderRef}>#{order.reference}</span><span className={styles.date}>{new Date(order.createdAt).toLocaleString()}</span></div><span className={styles[order.status.toLowerCase()]}>{labels[order.status]}</span></div>
+        <div className={styles.orderGrid}><div><span className={styles.label}>CUSTOMER</span><strong>{order.customerName}</strong><a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>{order.customerEmail && <a href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a>}</div><div><span className={styles.label}>FULFILMENT</span><strong>{order.fulfillmentType === "PICKUP" ? "Branch collection" : "Delivery requested"}</strong><p>{order.deliveryAddress || "Customer will collect from this branch."}</p></div><div><span className={styles.label}>ORDER TOTAL</span><strong className={styles.amount}>KES {money(order.total)}</strong><p>{order.lines.length} product line(s)</p></div></div>
+        <div className={styles.lines}>{order.lines.map(line => <div key={line.id}><span>{line.productName} <small>({line.sku})</small> × {line.quantity}</span><b>KES {money(line.lineTotal)}</b></div>)}</div>
+        {order.customerNote && <p className={styles.note}><b>Customer note:</b> {order.customerNote}</p>}
+        <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus}</span><div>{actions(order)}</div></div>
+      </article>)}</div>}
+    </section>
+    <p className={styles.disclaimer}>Confirming an order reserves tracked stock. Cancellation releases it; fulfilment deducts it from inventory. Payment is not collected here: only record PAID after an authorized staff member independently verifies the transaction reference.</p>
+  </main>;
+}
