@@ -37,6 +37,19 @@ enum OnlineFulfillmentType {
   DELIVERY
 }
 
+enum OnlineStockReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+enum OnlineOrderPaymentStatus {
+  PENDING
+  PAID_VERIFIED
+  FAILED
+  REFUNDED
+}
+
 enum LoyaltyTransactionType {
   EARN
   REDEEM
@@ -150,6 +163,7 @@ model Organization {
   promotions Promotion[]
   promotionRedemptions PromotionRedemption[]
   onlineOrders OnlineOrder[]
+  onlineStockReservations OnlineStockReservation[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -271,6 +285,7 @@ model Product {
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
   onlineOrderLines OnlineOrderLine[]
+  onlineStockReservations OnlineStockReservation[]
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@unique([organizationId, sku])
@@ -572,11 +587,36 @@ model OnlineOrder {
   organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   branch           Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
   lines            OnlineOrderLine[]
+  stockReservations OnlineStockReservation[]
+  paymentStatus    OnlineOrderPaymentStatus @default(PENDING)
+  paymentReference String?
+  paymentVerifiedAt DateTime?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   @@unique([organizationId, id])
   @@index([organizationId, branchId, status, createdAt])
   @@index([customerPhone, createdAt])
+}
+
+model OnlineStockReservation {
+  id             String @id @default(cuid())
+  organizationId String
+  orderId        String
+  branchId       String
+  productId      String
+  quantity       Decimal @db.Decimal(18, 3)
+  status         OnlineStockReservationStatus @default(ACTIVE)
+  expiresAt      DateTime?
+  releasedAt     DateTime?
+  consumedAt     DateTime?
+  order          OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([orderId, productId])
+  @@index([organizationId, branchId, productId, status])
+  @@index([expiresAt, status])
 }
 
 model OnlineOrderLine {
