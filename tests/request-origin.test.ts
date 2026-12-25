@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NextRequest } from "next/server";
 
-import { isSameRequestOrigin } from "../lib/security/request-origin.ts";
+import { getPublicRequestOrigin, isSameRequestOrigin } from "../lib/security/request-origin.ts";
 
 function request(headers: Record<string, string>, nextUrl = "http://internal:10000/path") {
   return {
@@ -44,4 +44,19 @@ test("rejects malformed and non-web origins", () => {
 
 test("allows requests without an Origin header", () => {
   assert.equal(isSameRequestOrigin(request({})), true);
+});
+
+
+test("builds public invitation URLs from trusted forwarded origin headers", () => {
+  assert.equal(getPublicRequestOrigin(request({
+    host: "internal:10000",
+    "x-forwarded-host": "barkalmo-cloud-pos.onrender.com",
+    "x-forwarded-proto": "https",
+  })), "https://barkalmo-cloud-pos.onrender.com");
+});
+
+test("falls back to the direct request origin without proxy headers", () => {
+  assert.equal(getPublicRequestOrigin(request({
+    host: "pos.example.com",
+  }, "https://pos.example.com/path")), "https://pos.example.com");
 });
