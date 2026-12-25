@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { Prisma } from "@/generated/prisma/client";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
@@ -41,7 +42,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
-  if (!originIsAllowed(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
+  if (!isSameRequestOrigin(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   const { slug, branchId } = await params;
   let body: unknown;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "A valid JSON body is required" }, { status: 400 }); }
