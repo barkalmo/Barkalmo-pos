@@ -10,13 +10,19 @@ export class PlatformAdminError extends Error {
   }
 }
 
+export async function hasActivePlatformAdminGrant(userId: string): Promise<boolean> {
+  const grant = await prisma.platformAdminGrant.findFirst({
+    where: { userId, revokedAt: null },
+    select: { id: true },
+  });
+  return Boolean(grant);
+}
+
 export async function requirePlatformAdmin() {
   const session = await getCurrentSession();
   if (!session) throw new PlatformAdminError("Authentication required", 401);
-  const grant = await prisma.platformAdminGrant.findFirst({
-    where: { userId: session.user.id, revokedAt: null },
-    select: { id: true },
-  });
-  if (!grant) throw new PlatformAdminError("Platform administrator access required", 403);
+  if (!(await hasActivePlatformAdminGrant(session.user.id))) {
+    throw new PlatformAdminError("Platform administrator access required", 403);
+  }
   return { userId: session.user.id, email: session.user.email, displayName: session.user.displayName };
 }
