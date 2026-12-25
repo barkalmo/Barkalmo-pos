@@ -32,7 +32,11 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
     if (quiet) setRefreshing(true); else setLoading(true);
     setError("");
     try {
-      const response = await fetch(endpoint, { cache: "no-store" });
+      const params = new URLSearchParams();
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      const query = params.toString();
+      const response = await fetch(query ? `${endpoint}?${query}` : endpoint, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load sales for this branch.");
       setSales(Array.isArray(data.sales) ? data.sales : []);
@@ -42,7 +46,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
       setLoading(false);
       setRefreshing(false);
     }
-  }, [endpoint]);
+  }, [endpoint, from, to]);
 
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
