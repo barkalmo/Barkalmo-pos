@@ -29,6 +29,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [totalRecords, setTotalRecords] = useState(0);
+  const [summary, setSummary] = useState({ amount: "0", items: "0" });
   const [error, setError] = useState("");
 
   const load = useCallback(async (quiet = false) => {
@@ -38,19 +39,22 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
       const params = new URLSearchParams({ page: "1" });
       if (from) params.set("from", from);
       if (to) params.set("to", to);
+      if (query.trim()) params.set("q", query.trim());
+      if (status !== "ALL") params.set("status", status);
       const response = await fetch(`${endpoint}?${params.toString()}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load sales for this branch.");
       setSales(Array.isArray(data.sales) ? data.sales : []);
       setHasMore(Boolean(data.hasMore));
       setTotalRecords(Number(data.total) || 0);
+      setSummary({ amount: String(data.summary?.amount ?? "0"), items: String(data.summary?.items ?? "0") });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load sales.");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [endpoint, from, to]);
+  }, [endpoint, from, to, query, status]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -60,6 +64,8 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
       const params = new URLSearchParams({ page: String(Math.floor(sales.length / 50) + 1) });
       if (from) params.set("from", from);
       if (to) params.set("to", to);
+      if (query.trim()) params.set("q", query.trim());
+      if (status !== "ALL") params.set("status", status);
       const response = await fetch(`${endpoint}?${params.toString()}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load more sales.");
@@ -69,33 +75,22 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
       });
       setHasMore(Boolean(data.hasMore));
       setTotalRecords(Number(data.total) || 0);
+      setSummary({ amount: String(data.summary?.amount ?? "0"), items: String(data.summary?.items ?? "0") });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load more sales.");
     } finally {
       setLoadingMore(false);
     }
-  }, [endpoint, from, to, sales.length, loadingMore, hasMore]);
+  }, [endpoint, from, to, query, status, sales.length, loadingMore, hasMore]);
 
-  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return sales.filter((sale) => {
-      const matchesQuery = !needle || [
-        sale.receiptNo, sale.customer?.displayName ?? "", sale.customer?.customerCode ?? "",
-        ...sale.lines.flatMap((line) => [line.product.name, line.product.sku]),
-        ...sale.payments.map((payment) => payment.reference ?? ""),
-      ].some((value) => value.toLowerCase().includes(needle));
-      const day = sale.createdAt.slice(0, 10);
-      return matchesQuery && (status === "ALL" || sale.status === status) && (!from || day >= from) && (!to || day <= to);
-    });
-  }, [sales, query, status, from, to]);
-
-  const totals = useMemo(() => ({
-    amount: filtered.reduce((sum, sale) => sum + Number(sale.grandTotal), 0),
-    count: filtered.length,
-    items: filtered.reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => lineSum + Number(line.quantity), 0), 0),
-  }), [filtered]);
+  const filtered = sales;
+  const totals = {
+    amount: Number(summary.amount),
+    count: totalRecords,
+    items: Number(summary.items),
+  };
   const activeSale = filtered.find((sale) => sale.id === selected) ?? sales.find((sale) => sale.id === selected) ?? null;
 
   return (
