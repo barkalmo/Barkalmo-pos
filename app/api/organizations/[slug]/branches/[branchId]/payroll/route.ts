@@ -22,7 +22,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "payroll.read") && !hasPermission(actor.permissions, "payroll.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const runs = await prisma.payrollRun.findMany({ where: { organizationId: actor.organizationId, branchId: actor.branchId }, orderBy: { periodStart: "desc" }, take: 50, include: { lines: { include: { membership: { select: { user: { select: { displayName: true, email: true } } } } } } } });
-    return NextResponse.json({ runs: runs.map(r => ({ id: r.id, periodStart: r.periodStart.toISOString().slice(0,10), periodEnd: r.periodEnd.toISOString().slice(0,10), status: r.status, currencyCode: r.currencyCode, totalGross: r.totalGross.toString(), totalDeductions: r.totalDeductions.toString(), totalNet: r.totalNet.toString(), paymentReference: r.paymentReference, lines: r.lines.map(l => ({ employee: l.membership.user.displayName, baseSalary: l.baseSalary.toString(), allowance: l.allowance.toString(), deductions: l.deductions.toString(), grossPay: l.grossPay.toString(), netPay: l.netPay.toString() })) })) });
+    return NextResponse.json({ runs: runs.map(r => ({ id: r.id, periodStart: r.periodStart.toISOString().slice(0,10), periodEnd: r.periodEnd.toISOString().slice(0,10), status: r.status, currencyCode: r.currencyCode, totalGross: r.totalGross.toString(), totalDeductions: r.totalDeductions.toString(), totalNet: r.totalNet.toString(), paymentReference: r.paymentReference, lines: r.lines.map(l => ({ employee: l.membership.user.displayName, baseSalary: l.baseSalary.toString(), allowance: l.allowance.toString(), deductions: l.deductions.toString(), unpaidLeaveDays: l.unpaidLeaveDays.toString(), unpaidLeaveDeduction: l.unpaidLeaveDeduction.toString(), grossPay: l.grossPay.toString(), netPay: l.netPay.toString() })) })) });
   } catch (error) { return fail(error); }
 }
 
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "payroll.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const periodStart = parseDate(body.periodStart), periodEnd = parseDate(body.periodEnd);
-    if (!periodStart || !periodEnd || periodEnd < periodStart || (periodEnd.getTime()-periodStart.getTime())/86400000 > 366) return NextResponse.json({ error: "Provide a valid payroll period no longer than one year." }, { status: 400 });
+    if (!periodStart || !periodEnd || periodEnd < periodStart || periodStart.getUTCDate() !== 1 || periodStart.getUTCFullYear() !== periodEnd.getUTCFullYear() || periodStart.getUTCMonth() !== periodEnd.getUTCMonth() || periodEnd.getUTCDate() !== new Date(Date.UTC(periodEnd.getUTCFullYear(), periodEnd.getUTCMonth()+1, 0)).getUTCDate()) return NextResponse.json({ error: "Payroll runs must cover one complete calendar month." }, { status: 400 });
     const org = await prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { currencyCode: true } });
     const profiles = await prisma.employeePayProfile.findMany({
       where: { organizationId: actor.organizationId, active: true, effectiveFrom: { lte: periodEnd }, membership: { status: "ACTIVE", branches: { some: { branchId: actor.branchId } } } },
@@ -44,15 +44,31 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!profiles.length) return NextResponse.json({ error: "No active employee pay profiles exist for this branch and period." }, { status: 409 });
     const currencyCode = org?.currencyCode ?? "KES";
     if (profiles.some(p => p.currencyCode !== currencyCode || p.payFrequency !== "MONTHLY")) return NextResponse.json({ error: "All included profiles must use the organisation currency and monthly pay frequency." }, { status: 409 });
-    const lines = profiles.map(p => {
-      const grossPay = p.baseSalary.plus(p.fixedAllowance);
-      return { organizationId: actor.organizationId, membershipId: p.membershipId, baseSalary: p.baseSalary, allowance: p.fixedAllowance, deductions: p.standardDeduction, grossPay, netPay: grossPay.minus(p.standardDeduction) };
+    const unpaidTypes = await prisma.leavePolicy.findMany({ where: { organizationId: actor.organizationId, active: true, paid: false }, select: { leaveType: true } });
+    const unpaidLeaveTypes = [...new Set(["UNPAID", ...unpaidTypes.map(x => x.leaveType)])];
+    const unpaidRequests = await prisma.leaveRequest.findMany({
+      where: { organizationId: actor.organizationId, branchId: actor.branchId, status: "APPROVED", leaveType: { in: unpaidLeaveTypes }, membershipId: { in: profiles.map(p => p.membershipId) }, startDate: { lte: periodEnd }, endDate: { gte: periodStart } },
+      select: { membershipId: true, startDate: true, endDate: true },
     });
-    const total = (key: "grossPay" | "deductions" | "netPay") => lines.reduce((sum, line) => sum.plus(line[key]), new Prisma.Decimal(0));
+    const daysInMonth = periodEnd.getUTCDate();
+    const lines = profiles.map(p => {
+      const unpaidLeaveDays = unpaidRequests.filter(r => r.membershipId === p.membershipId).reduce((sum, r) => {
+        const from = r.startDate > periodStart ? r.startDate : periodStart;
+        const to = r.endDate < periodEnd ? r.endDate : periodEnd;
+        return sum + Math.max(0, Math.floor((to.getTime()-from.getTime())/86400000)+1);
+      }, 0);
+      const grossPay = p.baseSalary.plus(p.fixedAllowance);
+      const unpaidLeaveDeduction = p.baseSalary.mul(unpaidLeaveDays).div(daysInMonth).toDecimalPlaces(2);
+      const deductions = p.standardDeduction.plus(unpaidLeaveDeduction);
+      return { organizationId: actor.organizationId, membershipId: p.membershipId, baseSalary: p.baseSalary, allowance: p.fixedAllowance, deductions: p.standardDeduction, unpaidLeaveDays, unpaidLeaveDeduction, grossPay, netPay: grossPay.minus(deductions) };
+    });
+    const totalGross = lines.reduce((sum,line)=>sum.plus(line.grossPay),new Prisma.Decimal(0));
+    const totalDeductions = lines.reduce((sum,line)=>sum.plus(line.deductions).plus(line.unpaidLeaveDeduction),new Prisma.Decimal(0));
+    const totalNet = lines.reduce((sum,line)=>sum.plus(line.netPay),new Prisma.Decimal(0));
     const run = await prisma.$transaction(async tx => {
       const created = await tx.payrollRun.create({ data: {
         organizationId: actor.organizationId, branchId: actor.branchId, periodStart, periodEnd, currencyCode,
-        createdById: actor.userId, totalGross: total("grossPay"), totalDeductions: total("deductions"), totalNet: total("netPay"),
+        createdById: actor.userId, totalGross, totalDeductions, totalNet,
         lines: { create: lines },
       }, select: { id: true, status: true, totalGross: true, totalDeductions: true, totalNet: true } });
       await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "payroll.run.created", entityType: "PayrollRun", entityId: created.id, metadata: { periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), employees: lines.length, totalNet: created.totalNet.toString() } } });
