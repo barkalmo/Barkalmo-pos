@@ -337,13 +337,32 @@ export async function POST(
         });
       }
 
+      const [cashAccount, salesAccount] = await Promise.all([
+        tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "1000" } }, create: { organizationId: actor.organizationId, code: "1000", name: "Cash at bank", type: "ASSET" }, update: {} }),
+        tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "4000" } }, create: { organizationId: actor.organizationId, code: "4000", name: "Sales revenue", type: "INCOME" }, update: {} }),
+      ]);
+      const saleDate = new Date(created.createdAt.toISOString().slice(0,10)+"T00:00:00.000Z");
+      await tx.journalEntry.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, reference: `SALE-${created.id}`,
+        description: `POS sale ${receiptNo}`, entryDate: saleDate, createdById: actor.userId,
+        lines: { create: [
+          { accountId: cashAccount.id, debit: grandTotal, credit: new Prisma.Decimal(0) },
+          { accountId: salesAccount.id, debit: new Prisma.Decimal(0), credit: grandTotal },
+        ] },
+      } });
+      await tx.financeEntry.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, type: "INCOME", category: "Sales",
+        description: `POS sale ${receiptNo}`, amount: grandTotal, paymentMethod: paymentMethod as PaymentMethod,
+        reference: receiptNo, entryDate: saleDate, createdById: actor.userId,
+      } });
+
       await tx.auditEvent.create({
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "sale.completed", entityType: "Sale", entityId: created.id,
           metadata: {
             receiptNo, lineCount: saleLines.length, grandTotal: grandTotal.toString(), paymentMethod: paymentMethod as PaymentMethod,
-            customerId, loyaltyDiscount: loyaltyDiscount.toString(), promotionCode: promotion?.code ?? null, promotionDiscount: promotionDiscount.toString(), pointsRedeemed, pointsEarned,
+            customerId, loyaltyDiscount: loyaltyDiscount.toString(), promotionCode: promotion?.code ?? null, promotionDiscount: promotionDiscount.toString(), pointsRedeemed, pointsEarned, journalReference: `SALE-${created.id}`,
           },
         },
       });

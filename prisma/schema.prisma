@@ -130,6 +130,39 @@ enum WarehouseMovementType {
   COUNT_VARIANCE
 }
 
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  APPROVED
+  PAID
+  VOIDED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum JournalEntryStatus {
+  POSTED
+  VOIDED
+}
+
+enum DeviceStatus {
+  ACTIVE
+  INACTIVE
+  REVOKED
+}
+
 model User {
   id            String       @id @default(cuid())
   email         String       @unique
@@ -222,6 +255,13 @@ model Organization {
   warehouses Warehouse[]
   warehouseMovements WarehouseMovement[]
   warehouseCounts WarehouseCountSession[]
+  leaveRequests LeaveRequest[]
+  leavePolicies LeavePolicy[]
+  payrollProfiles EmployeePayProfile[]
+  payrollRuns PayrollRun[]
+  accounts Account[]
+  journalEntries JournalEntry[]
+  devices Device[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -238,6 +278,9 @@ model Membership {
   user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   roles          MembershipRole[]
   branches       MembershipBranch[]
+  leaveRequests  LeaveRequest[]
+  payrollProfile EmployeePayProfile?
+  payrollLines PayrollLine[]
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   @@unique([organizationId, userId])
@@ -331,6 +374,10 @@ model Branch {
   cashierShifts CashierShift[]
   financeEntries FinanceEntry[]
   warehouses Warehouse[]
+  leaveRequests LeaveRequest[]
+  payrollRuns PayrollRun[]
+  journalEntries JournalEntry[]
+  devices Device[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -1039,6 +1086,7 @@ model OnlineOrder {
   stockReservations OnlineStockReservation[]
   refunds OnlineOrderRefund[]
   paymentStatus    OnlineOrderPaymentStatus @default(PENDING)
+  paymentMethod PaymentMethod?
   paymentReference String?
   paymentVerifiedAt DateTime?
   createdAt        DateTime @default(now())
@@ -1196,4 +1244,171 @@ model FinanceEntry {
   @@index([organizationId, branchId, entryDate])
   @@index([organizationId, branchId, type, entryDate])
   @@index([createdById, createdAt])
+}
+
+
+model LeaveRequest {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  membershipId   String
+  leaveType      String @db.VarChar(40)
+  startDate      DateTime @db.Date
+  endDate        DateTime @db.Date
+  reason         String? @db.VarChar(500)
+  status         LeaveRequestStatus @default(PENDING)
+  createdById    String
+  reviewedById   String?
+  reviewedAt     DateTime?
+  reviewNote     String? @db.VarChar(500)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  membership     Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([organizationId, branchId, status, startDate])
+  @@index([organizationId, membershipId, startDate])
+}
+
+
+model LeavePolicy {
+  id             String @id @default(cuid())
+  organizationId String
+  leaveType      String @db.VarChar(40)
+  annualDays     Decimal @db.Decimal(6, 2)
+  carryoverDays  Decimal @default(0) @db.Decimal(6, 2)
+  paid           Boolean @default(true)
+  active         Boolean @default(true)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, leaveType])
+  @@index([organizationId, active])
+}
+
+model EmployeePayProfile {
+  id             String @id @default(cuid())
+  organizationId String
+  membershipId   String
+  baseSalary     Decimal @db.Decimal(18, 2)
+  fixedAllowance Decimal @default(0) @db.Decimal(18, 2)
+  standardDeduction Decimal @default(0) @db.Decimal(18, 2)
+  currencyCode   String @db.VarChar(3)
+  payFrequency   String @default("MONTHLY") @db.VarChar(20)
+  effectiveFrom  DateTime @db.Date
+  active         Boolean @default(true)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  membership     Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, membershipId])
+  @@index([organizationId, active])
+}
+
+model PayrollRun {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  periodStart    DateTime @db.Date
+  periodEnd      DateTime @db.Date
+  status         PayrollRunStatus @default(DRAFT)
+  currencyCode   String @db.VarChar(3)
+  totalGross     Decimal @default(0) @db.Decimal(18, 2)
+  totalDeductions Decimal @default(0) @db.Decimal(18, 2)
+  totalNet       Decimal @default(0) @db.Decimal(18, 2)
+  createdById    String
+  approvedById   String?
+  approvedAt     DateTime?
+  paidById       String?
+  paidAt         DateTime?
+  paymentReference String?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  lines          PayrollLine[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, branchId, periodStart, periodEnd])
+  @@index([organizationId, branchId, status, periodStart])
+}
+
+model PayrollLine {
+  id             String @id @default(cuid())
+  organizationId String
+  payrollRunId   String
+  membershipId   String
+  baseSalary     Decimal @db.Decimal(18, 2)
+  allowance      Decimal @default(0) @db.Decimal(18, 2)
+  deductions     Decimal @default(0) @db.Decimal(18, 2)
+  unpaidLeaveDays Decimal @default(0) @db.Decimal(6, 2)
+  unpaidLeaveDeduction Decimal @default(0) @db.Decimal(18, 2)
+  grossPay       Decimal @db.Decimal(18, 2)
+  netPay         Decimal @db.Decimal(18, 2)
+  note           String?
+  payrollRun     PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  membership     Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id], onDelete: Restrict)
+  @@unique([payrollRunId, membershipId])
+  @@index([organizationId, membershipId])
+}
+
+model Account {
+  id             String @id @default(cuid())
+  organizationId String
+  code           String @db.VarChar(20)
+  name           String @db.VarChar(100)
+  type           AccountType
+  active         Boolean @default(true)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  journalLines   JournalLine[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, code])
+  @@unique([organizationId, id])
+  @@index([organizationId, type, active])
+}
+
+model JournalEntry {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  reference      String @db.VarChar(80)
+  description    String @db.VarChar(500)
+  entryDate      DateTime @db.Date
+  status         JournalEntryStatus @default(POSTED)
+  createdById    String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  lines          JournalLine[]
+  createdAt      DateTime @default(now())
+  @@unique([organizationId, reference])
+  @@index([organizationId, branchId, entryDate])
+}
+
+model JournalLine {
+  id             String @id @default(cuid())
+  journalEntryId String
+  accountId      String
+  description    String? @db.VarChar(240)
+  debit          Decimal @default(0) @db.Decimal(18, 2)
+  credit         Decimal @default(0) @db.Decimal(18, 2)
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account        Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  @@index([accountId])
+}
+
+model Device {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  name           String @db.VarChar(100)
+  deviceType     String @db.VarChar(40)
+  serialNumber   String? @db.VarChar(120)
+  status         DeviceStatus @default(ACTIVE)
+  lastSeenAt     DateTime?
+  registeredById String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, serialNumber])
+  @@index([organizationId, branchId, status])
 }
