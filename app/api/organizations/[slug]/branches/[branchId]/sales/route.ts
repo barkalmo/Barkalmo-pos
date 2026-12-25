@@ -185,8 +185,17 @@ export async function POST(
       todayUtc.setUTCHours(0, 0, 0, 0);
       for (const line of saleLines) {
         if (!line.product.trackInventory) continue;
+        const activeReservations = await tx.onlineStockReservation.aggregate({
+          where: {
+            organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
+            status: "ACTIVE", OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+          },
+          _sum: { quantity: true },
+        });
+        const reservedQuantity = activeReservations._sum.quantity ?? new Prisma.Decimal(0);
+        const requiredBalance = line.quantity.plus(reservedQuantity);
         const changed = await tx.inventoryBalance.updateMany({
-          where: { branchId: actor.branchId, productId: line.productId, quantity: { gte: line.quantity } },
+          where: { branchId: actor.branchId, productId: line.productId, quantity: { gte: requiredBalance } },
           data: { quantity: { decrement: line.quantity } },
         });
         if (changed.count !== 1) throw new Error(`Insufficient branch stock for ${line.product.name}. No sale was completed.`);
