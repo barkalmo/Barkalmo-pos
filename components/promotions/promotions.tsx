@@ -7,14 +7,14 @@ import styles from "./promotions.module.css";
 type Promotion = {
   id: string; name: string; code: string | null; discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   discountValue: string; minimumSubtotal: string; maximumDiscount: string | null;
-  startsAt: string; endsAt: string | null; usageLimit: number | null; active: boolean; redeemedCount: number;
+  startsAt: string; endsAt: string | null; usageLimit: number | null; active: boolean; redeemedCount: number; products: { id: string; name: string; sku: string }[];
 };
 const money = (value: string | number) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDateTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 export function Promotions({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
   const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/promotions`, [organizationSlug, branchId]);
-  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);\n  const [products, setProducts] = useState<{ id: string; name: string; sku: string }[]>([]);\n  const [productIds, setProductIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -48,7 +48,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
       setError(caught instanceof Error ? caught.message : "Unable to load promotions");
     } finally { setLoading(false); }
   }, [base, search]);
-  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);\n  useEffect(() => {\n    let cancelled = false;\n    fetch(`${base.replace(/promotions$/, "products")}?page=1`, { cache: "no-store" })\n      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to load products"); return data; })\n      .then(data => { if (!cancelled) setProducts(Array.isArray(data.products) ? data.products.map((p: { id: string; name: string; sku: string }) => ({ id: p.id, name: p.name, sku: p.sku })) : []); })\n      .catch(() => { if (!cancelled) setProducts([]); });\n    return () => { cancelled = true; };\n  }, [base]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -81,12 +81,12 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
           name, code: code.trim().toUpperCase(), discountType, discountValue,
           minimumSubtotal, maximumDiscount: maximumDiscount || null,
           startsAt: new Date(startsAt).toISOString(), endsAt: endsAt ? new Date(endsAt).toISOString() : null,
-          usageLimit: usageLimit ? Number(usageLimit) : null,
+          usageLimit: usageLimit ? Number(usageLimit) : null, productIds,
         }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Promotion could not be created");
-      setName(""); setCode(""); setDiscountValue("10"); setMinimumSubtotal("0"); setMaximumDiscount(""); setEndsAt(""); setUsageLimit("");
+      setName(""); setCode(""); setProductIds([]); setDiscountValue("10"); setMinimumSubtotal("0"); setMaximumDiscount(""); setEndsAt(""); setUsageLimit("");
       setNotice("Promotion created. It can now be applied at POS checkout.");
       await load();
     } catch (caught) {
@@ -136,7 +136,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
               <label>Starts at<input type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} required /></label>
               <label>Ends at (optional)<input type="datetime-local" value={endsAt} min={startsAt} onChange={e => setEndsAt(e.target.value)} /></label>
             </div>
-            <label>Maximum redemptions (optional)<input type="number" min="1" step="1" value={usageLimit} onChange={e => setUsageLimit(e.target.value)} placeholder="Unlimited" /></label>
+            <label>Eligible products (optional)<select multiple value={productIds} onChange={e => setProductIds(Array.from(e.target.selectedOptions, option => option.value))} size={Math.min(6, Math.max(3, products.length))} aria-label="Eligible products"><option value="" disabled>Select one or more products; leave empty for all products</option>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select><small>Hold Ctrl (Windows) or Command (Mac) to select multiple products. No selection applies the offer to all products.</small></label>\n            <label>Maximum redemptions (optional)<input type="number" min="1" step="1" value={usageLimit} onChange={e => setUsageLimit(e.target.value)} placeholder="Unlimited" /></label>
             <button className={styles.submit} type="submit" disabled={saving}>{saving ? "Creating…" : "Create promotion"}</button>
           </form>
         </section>
@@ -152,7 +152,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
                 <div className={styles.promotionTop}><div><h3>{promotion.name}</h3><span className={styles.code}>{promotion.code}</span></div><span className={promotion.active && !expired && !capped ? styles.active : styles.inactive}>{!promotion.active ? "Inactive" : expired ? "Expired" : capped ? "Limit reached" : scheduled ? "Scheduled" : "Active"}</span></div>
                 <div className={styles.discount}>{promotion.discountType === "PERCENTAGE" ? `${money(promotion.discountValue)}% off` : `KES ${money(promotion.discountValue)} off`}</div>
                 <div className={styles.meta}><span>Minimum: KES {money(promotion.minimumSubtotal)}</span><span>Maximum: {promotion.maximumDiscount ? `KES ${money(promotion.maximumDiscount)}` : "No cap"}</span></div>
-                <div className={styles.meta}><span>Redeemed: {promotion.redeemedCount}{promotion.usageLimit ? ` / ${promotion.usageLimit}` : ""}</span><span>Starts: {new Date(promotion.startsAt).toLocaleString()}</span></div>
+                <div className={styles.meta}><span>Redeemed: {promotion.redeemedCount}{promotion.usageLimit ? ` / ${promotion.usageLimit}` : ""}</span><span>Starts: {new Date(promotion.startsAt).toLocaleString()}</span></div>\n                <p className={styles.date}>Applies to: {promotion.products?.length ? promotion.products.map(product => product.name).join(", ") : "All products"}</p>
                 {promotion.endsAt && <p className={styles.date}>Ends: {new Date(promotion.endsAt).toLocaleString()}</p>}
                 <button type="button" className={styles.toggle} onClick={() => void togglePromotion(promotion)}>{promotion.active ? "Deactivate offer" : "Activate offer"}</button>
               </article>;
@@ -160,7 +160,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
           {hasMore && <div className={styles.loadMore}><button type="button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : `Load more promotions · ${Math.max(0, totalPromotions - promotions.length)} remaining`}</button></div>}
         </section>
       </div>
-      <p className={styles.note}>Offers in this release are organization-wide coupon codes. Automatic offers, branch-specific targeting, product exclusions, customer-specific eligibility, stacking priorities and campaign messaging are not yet included.</p>
+      <p className={styles.note}>Promotions apply organization-wide. Product selections restrict the discount to those products; leaving the selection empty applies it to all products. Automatic offers, branch-specific targeting, product exclusions, customer-specific eligibility, stacking priorities and campaign messaging are not yet included.</p>
     </main>
   );
 }
