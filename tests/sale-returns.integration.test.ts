@@ -16,6 +16,7 @@ test("sale returns restore stock to the original lot and track partial then full
   let productId: string | undefined;
   let saleId: string | undefined;
   let lotId: string | undefined;
+  let shiftId: string | undefined;
 
   try {
     const organization = await prisma.organization.create({
@@ -30,6 +31,10 @@ test("sale returns restore stock to the original lot and track partial then full
       data: { email: `returns-${Date.now()}-${Math.random().toString(16).slice(2)}@example.test`, displayName: "Return Processor" },
     });
     userId = user.id;
+    const shift = await prisma.cashierShift.create({
+      data: { organizationId: organizationId!, branchId: branchId!, cashierUserId: userId!, openedById: userId!, openingFloat: "500.00" },
+    });
+    shiftId = shift.id;
     const product = await prisma.product.create({
       data: { organizationId: organizationId!, name: "Returnable item", sku: `RET-${Date.now()}`, unitPrice: "50.00", quantityScale: 0, trackInventory: true },
     });
@@ -81,6 +86,9 @@ test("sale returns restore stock to the original lot and track partial then full
         await tx.inventoryLotAllocation.create({
           data: { lotId: lotId!, inventoryMovementId: movement.id, quantity: "1.000" },
         });
+        await tx.cashMovement.create({
+          data: { shiftId: shiftId!, actorUserId: userId!, type: "PAID_OUT", amount: "50.00", reason: "Customer refund test" },
+        });
         await tx.sale.update({
           where: { id: saleId! },
           data: { status: index === 0 ? "PARTIALLY_REFUNDED" : "REFUNDED" },
@@ -105,8 +113,14 @@ test("sale returns restore stock to the original lot and track partial then full
     assert.equal(refunds._sum.total?.toString(), "100");
     assert.equal(returns._sum.quantity?.toString(), "2");
     assert.equal(await prisma.saleReturnLotAllocation.count({ where: { lotId: lotId! } }), 2);
+    const cashRefunds = await prisma.cashMovement.aggregate({ where: { shiftId: shiftId!, type: "PAID_OUT" }, _sum: { amount: true } });
+    assert.equal(cashRefunds._sum.amount?.toString(), "100");
   } finally {
     if (organizationId) await prisma.saleReturn.deleteMany({ where: { organizationId } });
+    if (shiftId) {
+      await prisma.cashMovement.deleteMany({ where: { shiftId } });
+      await prisma.cashierShift.deleteMany({ where: { id: shiftId } });
+    }
     if (branchId) {
       await prisma.inventoryLotAllocation.deleteMany({ where: { lot: { branchId } } });
       await prisma.sale.deleteMany({ where: { branchId } });
