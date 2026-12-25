@@ -67,6 +67,21 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
     finally { setSaving(false); }
   }
 
+  async function updateWarehouseStatus() {
+    if (!selected) return;
+    const nextStatus = selected.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    if (nextStatus === "INACTIVE" && !window.confirm("Deactivate this warehouse? It must have no available stock. Historical movements and lot records will be preserved.")) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ warehouseId: selected.id, status: nextStatus }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Warehouse status could not be updated");
+      setNotice(nextStatus === "ACTIVE" ? "Warehouse activated." : "Warehouse deactivated. Historical records are preserved.");
+      await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Warehouse status could not be updated"); }
+    finally { setSaving(false); }
+  }
+
   async function recordMovement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return;
     setSaving(true); setError(""); setNotice("");
@@ -124,7 +139,7 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
         </button>)}</div>}
     </section>
     {selected && <section className={styles.panel}>
-      <div className={styles.heading}><div><p className={styles.eyebrow}>STOCK CUSTODY</p><h2>{selected.name} <small>{selected.code}</small></h2></div></div>
+      <div className={styles.heading}><div><p className={styles.eyebrow}>STOCK CUSTODY</p><h2>{selected.name} <small>{selected.code}</small></h2><p className={styles.subtitle}>Status: {selected.status.toLowerCase()}</p></div><button type="button" className={styles.secondary} onClick={updateWarehouseStatus} disabled={saving}>{saving ? "Saving…" : selected.status === "ACTIVE" ? "Deactivate warehouse" : "Activate warehouse"}</button></div>
       <form className={styles.movementForm} onSubmit={recordMovement}>
         <div className={styles.fields}>
           <label>Movement *<select value={type} onChange={e => setType(e.target.value as "RECEIPT" | "DISPATCH")}><option value="RECEIPT">Receive into warehouse</option><option value="DISPATCH">Dispatch to branch inventory</option></select></label>
