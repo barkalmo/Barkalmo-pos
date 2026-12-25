@@ -92,3 +92,7 @@ a { text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.module-route-note { display: grid; gap: 8px; width: min(100%, 680px); margin-top: 22px; padding: 16px 18px; border: 1px solid var(--bk-line); border-radius: var(--bk-radius-md); background: #fff; box-shadow: var(--bk-shadow-card); }
+.module-route-note strong { color: var(--bk-ink); font-size: 13px; }
+.module-route-note code { display: block; overflow-wrap: anywhere; padding: 9px 11px; border-radius: 7px; background: var(--bk-canvas); color: var(--bk-forest-strong); font-size: 12px; }
+.module-route-note p { margin: 0; color: var(--bk-muted); font-size: 12px; line-height: 1.6; }
