@@ -62,7 +62,7 @@ export async function POST(
   const refundMethod = input.refundMethod;
   const rawLines = input.lines;
   if (reason.length < 3 || reason.length > 500 || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey) ||
-      !REFUND_METHODS.has(refundMethod as PaymentMethod) || refundReference.length > 120 ||
+      !REFUND_METHODS.has(refundMethod as PaymentMethod) || refundReference.length > 120 || (refundMethod !== "CASH" && !refundReference) ||
       !Array.isArray(rawLines) || rawLines.length < 1 || rawLines.length > 100) {
     return NextResponse.json({ error: "Enter a reason, refund method, request key and at least one valid return line." }, { status: 400 });
   }
@@ -237,6 +237,17 @@ export async function POST(
       for (const line of allPreviousAndCurrent) returnedTotals.set(line.saleLineId, (returnedTotals.get(line.saleLineId) ?? new Prisma.Decimal(0)).plus(line.quantity));
       const fullyReturned = sale.lines.every(line => (returnedTotals.get(line.id) ?? new Prisma.Decimal(0)).greaterThanOrEqualTo(line.quantity));
       await tx.sale.update({ where: { id: sale.id }, data: { status: fullyReturned ? SaleStatus.REFUNDED : SaleStatus.PARTIALLY_REFUNDED } });
+      if (refundMethod === "CASH") {
+        const shift = await tx.cashierShift.findFirst({
+          where: { organizationId: actor.organizationId, branchId: actor.branchId, cashierUserId: actor.userId, status: "OPEN" },
+          select: { id: true },
+        });
+        if (!shift) throw new Error("CASHIER_SHIFT_REQUIRED_FOR_REFUND");
+        await tx.cashMovement.create({
+          data: { shiftId: shift.id, actorUserId: actor.userId, type: "PAID_OUT", amount: calculated, reason: "Customer refund " + reference },
+        });
+      }
+
       await tx.auditEvent.create({
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
@@ -257,6 +268,7 @@ export async function POST(
         RETURN_QUANTITY_PRECISION: ["A return quantity has unsupported decimal precision.", 400],
         RETURN_QUANTITY_EXCEEDS_REMAINING: ["A return quantity exceeds the quantity still eligible for return.", 409],
         SALE_ALREADY_REFUNDED: ["This receipt has already been fully refunded.", 409],
+        CASHIER_SHIFT_REQUIRED_FOR_REFUND: ["Open your cashier shift before issuing a cash refund.", 409],
         IDEMPOTENCY_KEY_REUSED: ["This request key was already used for another receipt.", 409],
         REFUND_AMOUNT_INVALID: ["The calculated refund amount is invalid.", 409],
       };
