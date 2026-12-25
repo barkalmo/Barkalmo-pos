@@ -26,20 +26,24 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalRecords, setTotalRecords] = useState(0);
   const [error, setError] = useState("");
 
   const load = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true); else setLoading(true);
     setError("");
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ page: "1" });
       if (from) params.set("from", from);
       if (to) params.set("to", to);
-      const query = params.toString();
-      const response = await fetch(query ? `${endpoint}?${query}` : endpoint, { cache: "no-store" });
+      const response = await fetch(`${endpoint}?${params.toString()}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load sales for this branch.");
       setSales(Array.isArray(data.sales) ? data.sales : []);
+      setHasMore(Boolean(data.hasMore));
+      setTotalRecords(Number(data.total) || 0);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load sales.");
     } finally {
@@ -47,6 +51,30 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
       setRefreshing(false);
     }
   }, [endpoint, from, to]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ page: String(Math.floor(sales.length / 50) + 1) });
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      const response = await fetch(`${endpoint}?${params.toString()}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load more sales.");
+      setSales((current) => {
+        const existing = new Set(current.map((sale) => sale.id));
+        return [...current, ...(Array.isArray(data.sales) ? data.sales.filter((sale: Sale) => !existing.has(sale.id)) : [])];
+      });
+      setHasMore(Boolean(data.hasMore));
+      setTotalRecords(Number(data.total) || 0);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load more sales.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [endpoint, from, to, sales.length, loadingMore, hasMore]);
 
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
@@ -94,7 +122,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
       </section>
 
       <section className={styles.panel}>
-        <div className={styles.panelHeading}><div><p className={styles.eyebrow}>TRANSACTION REGISTER</p><h2>Receipt history</h2></div><span className={styles.recordCount}>{filtered.length} of {sales.length} records</span></div>
+        <div className={styles.panelHeading}><div><p className={styles.eyebrow}>TRANSACTION REGISTER</p><h2>Receipt history</h2></div><span className={styles.recordCount}>{filtered.length} matching · {sales.length} loaded of {totalRecords} records</span></div>
         <div className={styles.filters}>
           <label className={styles.search}> <span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search receipt, customer, SKU or item…" aria-label="Search sales" /></label>
           <label className={styles.filter}>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="ALL">All statuses</option><option value="COMPLETED">Completed</option><option value="VOIDED">Voided</option><option value="REFUNDED">Refunded</option></select></label>
@@ -118,6 +146,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
             </tr>)}
           </tbody></table></div>
         )}
+        {hasMore && <div className={styles.pagination}><button className={styles.secondary} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : `Load more sales · ${Math.max(0, totalRecords - sales.length)} remaining`}</button></div>}
       </section>
 
       {activeSale && <div className={styles.overlay} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}>
