@@ -1,5 +1,6 @@
 "use client";
 
+import type { FormEvent } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./transfer-workspace.module.css";
 
@@ -36,7 +37,7 @@ export function TransferWorkspace({ organizationSlug, branchId }: { organization
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
   const selected = products.find(p => p.id === productId);
   const canSubmit = Boolean(destination && productId && quantity.trim() && Number(quantity) > 0 && selected && Number(quantity) <= Number(selected.quantity));
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ destinationBranchId: destination, productId, quantity, note, idempotencyKey: crypto.randomUUID() }) });
