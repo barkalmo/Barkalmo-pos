@@ -110,6 +110,13 @@ enum InventoryMovementType {
   COUNT_VARIANCE
 }
 
+enum InventoryCountStatus {
+  COUNTING
+  SUBMITTED
+  APPROVED
+  VOIDED
+}
+
 model User {
   id            String       @id @default(cuid())
   email         String       @unique
@@ -120,6 +127,8 @@ model User {
   memberships   Membership[]
   auditEvents   AuditEvent[]
   stockMovements InventoryMovement[] @relation("InventoryMovementActor")
+  createdInventoryCounts InventoryCountSession[] @relation("InventoryCountCreator")
+  approvedInventoryCounts InventoryCountSession[] @relation("InventoryCountApprover")
   sessions      AuthSession[]
   sentEmployeeInvitations EmployeeInvitation[] @relation("EmployeeInvitationSender")
   platformAdminGrant PlatformAdminGrant?
@@ -171,6 +180,7 @@ model Organization {
   inventoryMovements InventoryMovement[]
   inventoryReorderRules InventoryReorderRule[]
   inventoryLots InventoryLot[]
+  inventoryCounts InventoryCountSession[]
   suppliers           Supplier[]
   purchaseOrders      PurchaseOrder[]
   customers Customer[]
@@ -273,6 +283,7 @@ model Branch {
   organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inventory          InventoryBalance[]
   inventoryLots      InventoryLot[]
+  inventoryCounts    InventoryCountSession[]
   reorderRules       InventoryReorderRule[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
@@ -304,6 +315,7 @@ model Product {
   codes           ProductBarcode[]
   inventory       InventoryBalance[]
   inventoryLots    InventoryLot[]
+  inventoryCountLines InventoryCountLine[]
   reorderRules    InventoryReorderRule[]
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
@@ -387,6 +399,47 @@ model InventoryMovement {
   lotAllocations InventoryLotAllocation[]
 }
 
+
+
+model InventoryCountSession {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  reference      String
+  status         InventoryCountStatus @default(COUNTING)
+  note           String?
+  createdById    String
+  approvedById   String?
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  createdBy      User @relation("InventoryCountCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy     User? @relation("InventoryCountApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines          InventoryCountLine[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@unique([branchId, reference])
+  @@index([organizationId, branchId, status, createdAt])
+}
+
+model InventoryCountLine {
+  id                 String @id @default(cuid())
+  organizationId     String
+  sessionId          String
+  productId          String
+  expectedQuantity   Decimal @db.Decimal(18,3)
+  countedQuantity    Decimal? @db.Decimal(18,3)
+  variance           Decimal? @db.Decimal(18,3)
+  note               String?
+  session            InventoryCountSession @relation(fields: [organizationId, sessionId], references: [organizationId, id], onDelete: Cascade)
+  product            Product @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@unique([sessionId, productId])
+  @@index([organizationId, productId])
+}
 
 model InventoryLot {
   id                  String   @id @default(cuid())
