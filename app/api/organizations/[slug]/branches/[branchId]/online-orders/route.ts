@@ -16,18 +16,42 @@ function failure(error: unknown) {
   return NextResponse.json({ error: "Unable to process online orders." }, { status: 500 });
 }
 
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
   const { slug, branchId } = await params;
+  const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
+  const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  const rawStatus = request.nextUrl.searchParams.get("status") ?? "ALL";
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
+  if (rawStatus !== "ALL" && !Object.values(OnlineOrderStatus).includes(rawStatus as OnlineOrderStatus)) return NextResponse.json({ error: "Choose a valid order status." }, { status: 400 });
+  const pageSize = 50;
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "online_orders.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const orders = await prisma.onlineOrder.findMany({
-      where: { organizationId: actor.organizationId, branchId: actor.branchId },
-      orderBy: [{ createdAt: "desc" }],
-      take: 100,
-      include: { lines: { orderBy: { createdAt: "asc" }, select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } } },
-    });
-    return NextResponse.json({ orders: orders.map(order => ({
+    const where: Prisma.OnlineOrderWhereInput = {
+      organizationId: actor.organizationId, branchId: actor.branchId,
+      ...(rawStatus !== "ALL" ? { status: rawStatus as OnlineOrderStatus } : {}),
+      ...(search ? { OR: [
+        { customerName: { contains: search, mode: "insensitive" } },
+        { customerPhone: { contains: search } },
+        { customerEmail: { contains: search, mode: "insensitive" } },
+        { id: { contains: search, mode: "insensitive" } },
+      ] } : {}),
+    };
+    const [orders, total, statusGroups] = await Promise.all([
+      prisma.onlineOrder.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: { lines: { orderBy: { createdAt: "asc" }, select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } } },
+      }),
+      prisma.onlineOrder.count({ where }),
+      prisma.onlineOrder.groupBy({ by: ["status"], where: { organizationId: actor.organizationId, branchId: actor.branchId }, _count: { _all: true } }),
+    ]);
+    const counts = { NEW: 0, CONFIRMED: 0, READY: 0, FULFILLED: 0, CANCELLED: 0 };
+    for (const group of statusGroups) counts[group.status] = group._count._all;
+    return NextResponse.json({ page, pageSize, total, hasMore: page * pageSize < total, counts, orders: orders.map(order => ({
       id: order.id, reference: order.id.slice(-8).toUpperCase(), customerName: order.customerName,
       customerPhone: order.customerPhone, customerEmail: order.customerEmail,
       fulfillmentType: order.fulfillmentType, deliveryAddress: order.deliveryAddress,
