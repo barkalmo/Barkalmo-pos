@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./sales-workspace.module.css";
 
@@ -103,7 +103,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
   const activeSale = filtered.find((sale) => sale.id === selected) ?? sales.find((sale) => sale.id === selected) ?? null;
 
   useEffect(() => {
-    if (!activeSale) { setReturnHistory([]); return; }
+    if (!activeSale) return;
     let cancelled = false;
     const loadReturns = async () => {
       try {
@@ -116,11 +116,6 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
       }
     };
     void loadReturns();
-    setReturnQuantities({});
-    setReturnReason("");
-    setRefundReference("");
-    setReturnError("");
-    setReturnSuccess("");
     return () => { cancelled = true; };
   }, [activeSale?.id, endpoint]);
 
@@ -129,7 +124,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
     returnedByLine.set(line.saleLineId, (returnedByLine.get(line.saleLineId) || 0) + Number(line.quantity));
   }
 
-  async function submitReturn(event: React.FormEvent<HTMLFormElement>) {
+  async function submitReturn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!activeSale || returning) return;
     const lines = activeSale.lines.map(line => ({ saleLineId: line.id, quantity: returnQuantities[line.id] || "" }))
