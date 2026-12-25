@@ -7,8 +7,9 @@ import { WarehousePurchaseOrderReceiving } from "./warehouse-purchase-order-rece
 
 type Product = { id: string; name: string; sku: string; quantityScale: number; unitOfMeasure: string };
 type Balance = { product: Product; quantity: string };
+type WarehouseLot = { id: string; lotCode: string; sourceLotCode: string | null; purchaseOrderId: string | null; purchaseOrderLineId: string | null; expiryDate: string | null; receivedQuantity: string; remainingQuantity: string; unitCost: string | null; receivedAt: string; product: { id: string; name: string; sku: string; unitOfMeasure: string } };
 type Movement = { id: string; type: "RECEIPT" | "DISPATCH"; quantity: string; reference: string | null; note: string | null; createdAt: string; product: { name: string; sku: string }; actorName: string };
-type Warehouse = { id: string; code: string; name: string; status: string; lotCount: number; balances: Balance[]; movements: Movement[] };
+type Warehouse = { id: string; code: string; name: string; status: string; lotCount: number; balances: Balance[]; lots: WarehouseLot[]; movements: Movement[] };
 type DestinationWarehouse = { id: string; branchId: string; code: string; name: string; branch: { name: string; code: string } };
 
 export function WarehouseWorkspace({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
@@ -179,6 +180,19 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
     {selected && <section className={styles.panel}>
       <div className={styles.heading}><div><p className={styles.eyebrow}>AVAILABLE WAREHOUSE STOCK</p><h2>Balances</h2></div><button className={styles.secondary} onClick={() => { setLoading(true); void load(); }} disabled={loading}>Refresh</button></div>
       {selected.balances.length === 0 ? <p className={styles.empty}>This warehouse has no available stock balances.</p> : <div className={styles.tableWrap}><table><thead><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Available</th></tr></thead><tbody>{selected.balances.map(b => <tr key={b.product.id}><td>{b.product.name}</td><td>{b.product.sku}</td><td>{b.product.unitOfMeasure.replace(/_/g, " ")}</td><td><strong>{Number(b.quantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</strong></td></tr>)}</tbody></table></div>}
+    </section>}
+    {selected && <section className={styles.panel}>
+      <div className={styles.heading}><div><p className={styles.eyebrow}>LOT TRACEABILITY & EXPIRY</p><h2>Active warehouse lots</h2><p className={styles.subtitle}>Remaining stock by batch, ordered by earliest expiry. Expiry alerts are informational; dispatch still enforces FEFO and blocks expired lots.</p></div></div>
+      {selected.lots.length === 0 ? <p className={styles.empty}>No active warehouse lots with remaining stock.</p> : <div className={styles.tableWrap}><table><thead><tr><th>Product</th><th>Lot / source lot</th><th>Expiry</th><th>Received</th><th>Remaining</th><th>Unit cost</th><th>Purchase order</th></tr></thead><tbody>{selected.lots.map(lot => {
+        const expiry = lot.expiryDate ? new Date(lot.expiryDate) : null;
+        // Expiry values are calendar dates; compare in UTC so the alert does not shift with browser timezone.
+        const today = new Date();
+        const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+        const expiryUtc = expiry ? Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) : null;
+        const daysLeft = expiryUtc === null ? null : Math.ceil((expiryUtc - todayUtc) / 86400000);
+        const expiryLabel = daysLeft === null ? "No expiry set" : daysLeft < 0 ? "Expired" : daysLeft === 0 ? "Expires today" : daysLeft <= 30 ? `Due in ${daysLeft} days` : "In date";
+        return <tr key={lot.id}><td>{lot.product.name}<small>{lot.product.sku}</small></td><td><strong>{lot.lotCode}</strong>{lot.sourceLotCode && <small>Source: {lot.sourceLotCode}</small>}</td><td>{expiry ? <><strong>{new Intl.DateTimeFormat(undefined, { timeZone: "UTC" }).format(expiry)}</strong><small>{expiryLabel}</small></> : expiryLabel}</td><td>{Number(lot.receivedQuantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</td><td><strong>{Number(lot.remainingQuantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</strong></td><td>{lot.unitCost === null ? "—" : Number(lot.unitCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td>{lot.purchaseOrderId ? lot.purchaseOrderId : "—"}</td></tr>;
+      })}</tbody></table></div>}
     </section>}
     {selected && <section className={styles.panel}>
       <div className={styles.heading}><div><p className={styles.eyebrow}>AUDITABLE WAREHOUSE HISTORY</p><h2>Recent movements</h2></div></div>
