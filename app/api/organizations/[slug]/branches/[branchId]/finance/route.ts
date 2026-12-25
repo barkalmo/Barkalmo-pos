@@ -12,7 +12,7 @@ function originIsAllowed(request: NextRequest) {
   try { return new URL(origin).origin === request.nextUrl.origin; } catch { return false; }
 }
 function amount(value: unknown) {
-  if (typeof value !== "string" || !/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(value)) return null;
+  if (typeof value !== "string" || !/^\d{1,12}(?:\.\d{1,2})?$/.test(value)) return null;
   const parsed = new Prisma.Decimal(value);
   return parsed.isFinite() && parsed.isPositive() ? parsed : null;
 }
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const reference = typeof payload.reference === "string" ? payload.reference.trim() : "";
     const paymentMethod = payload.paymentMethod;
     const dateText = typeof payload.entryDate === "string" ? payload.entryDate : "";
-    const dateMatch = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateText);
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateText);
     const entryDate = dateMatch ? new Date(Date.UTC(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]))) : null;
     if ((type !== "EXPENSE" && type !== "INCOME") || !value || !category || category.length > 80 || !description || description.length > 500 || !methods.includes(paymentMethod as typeof methods[number]) || reference.length > 120 || !entryDate || entryDate.toISOString().slice(0, 10) !== dateText) {
       return NextResponse.json({ error: "Check the type, category, description, positive amount, payment method and date." }, { status: 400 });
