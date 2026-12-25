@@ -36,7 +36,7 @@ export async function GET(
       where: { id: saleId, branchId: actor.branchId },
       select: { id: true, receiptNo: true, status: true, returns: { orderBy: { createdAt: "desc" }, select: {
         id: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true,
-        lines: { select: { saleLineId: true, quantity: true, refundAmount: true, saleLine: { select: { product: { select: { name: true, sku: true } } } } },
+        lines: { select: { saleLineId: true, quantity: true, refundAmount: true, saleLine: { select: { product: { select: { name: true, sku: true } } } } } },
       } } },
     });
     if (!sale) return NextResponse.json({ error: "Sale not found." }, { status: 404 });
