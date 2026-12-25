@@ -20,11 +20,23 @@ function slugify(value: string) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
 }
 
-function allowedOrigin(request: NextRequest) {
+function allowedOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true;
-  try { return new URL(origin).origin === request.nextUrl.origin; }
-  catch { return false; }
+
+  try {
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const host = forwardedHost || request.headers.get("host");
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const protocol = forwardedProto || request.nextUrl.protocol.replace(/:$/, "");
+
+    if (!host || !protocol || !/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return false;
+    if (protocol !== "https" && protocol !== "http") return false;
+
+    return new URL(origin).origin === new URL(`${protocol}://${host}`).origin;
+  } catch {
+    return false;
+  }
 }
 
 async function enforceSignupRateLimit(request: NextRequest) {

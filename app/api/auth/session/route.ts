@@ -26,7 +26,15 @@ function originIsAllowed(request: NextRequest): boolean {
   if (!origin) return true;
 
   try {
-    return new URL(origin).origin === request.nextUrl.origin;
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const host = forwardedHost || request.headers.get("host");
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const protocol = forwardedProto || request.nextUrl.protocol.replace(/:$/, "");
+
+    if (!host || !protocol || !/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return false;
+    if (protocol !== "https" && protocol !== "http") return false;
+
+    return new URL(origin).origin === new URL(`${protocol}://${host}`).origin;
   } catch {
     return false;
   }
