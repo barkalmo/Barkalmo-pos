@@ -52,7 +52,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!id || !statuses.includes(status as typeof statuses[number])) return NextResponse.json({ error: "Select a device and valid status." }, { status: 400 });
     const changed = await prisma.device.updateMany({ where: { id, organizationId: actor.organizationId, branchId: actor.branchId }, data: { status: status as typeof statuses[number] } });
     if (!changed.count) return NextResponse.json({ error: "Device not found in this branch." }, { status: 404 });
-    await prisma.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "device.status.changed", entityType: "Device", entityId: id, metadata: { status } } });
+    await prisma.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "device.status.changed", entityType: "Device", entityId: id, metadata: { status: status as typeof statuses[number] } } });
     return NextResponse.json({ updated: true });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
