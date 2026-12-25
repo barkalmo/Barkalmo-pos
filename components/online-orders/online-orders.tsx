@@ -19,20 +19,49 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
   const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/online-orders`, [organizationSlug, branchId]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [filter, setFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [counts, setCounts] = useState({ NEW: 0, CONFIRMED: 0, READY: 0, FULFILLED: 0, CANCELLED: 0 });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const load = useCallback(async () => {
     try {
-      const response = await fetch(base, { cache: "no-store" });
+      const params = new URLSearchParams({ page: "1", status: filter });
+      if (search.trim()) params.set("q", search.trim());
+      const response = await fetch(`${base}?${params.toString()}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Unable to load online orders.");
       setOrders(result.orders || []);
+      setTotalOrders(Number(result.total) || 0);
+      setHasMore(Boolean(result.hasMore));
+      if (result.counts) setCounts(result.counts);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load online orders."); }
     finally { setLoading(false); }
-  }, [base]);
-  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+  }, [base, filter, search]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true); setError("");
+    try {
+      const params = new URLSearchParams({ page: String(Math.floor(orders.length / 50) + 1), status: filter });
+      if (search.trim()) params.set("q", search.trim());
+      const response = await fetch(`${base}?${params.toString()}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to load more orders.");
+      setOrders(current => {
+        const ids = new Set(current.map(order => order.id));
+        return [...current, ...(Array.isArray(result.orders) ? result.orders.filter((order: Order) => !ids.has(order.id)) : [])];
+      });
+      setTotalOrders(Number(result.total) || 0); setHasMore(Boolean(result.hasMore));
+      if (result.counts) setCounts(result.counts);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load more orders."); }
+    finally { setLoadingMore(false); }
+  }, [base, orders.length, filter, search, loadingMore, hasMore]);
 
   async function update(order: Order, status: string) {
     setBusy(order.id); setError(""); setNotice("");
@@ -55,8 +84,7 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
     finally { setBusy(""); }
   }
 
-  const visible = orders.filter(order => filter === "ALL" || order.status === filter);
-  const counts = { NEW: orders.filter(o => o.status === "NEW").length, CONFIRMED: orders.filter(o => o.status === "CONFIRMED").length, READY: orders.filter(o => o.status === "READY").length };
+  const visible = orders;
   function actions(order: Order) {
     if (order.status === "NEW") return <><button onClick={() => void update(order, "CONFIRMED")} disabled={busy === order.id}>Confirm order</button><button className={styles.cancel} onClick={() => void update(order, "CANCELLED")} disabled={busy === order.id}>Cancel</button></>;
     if (order.status === "CONFIRMED") return <><button onClick={() => void update(order, "READY")} disabled={busy === order.id}>Mark ready</button><button className={styles.cancel} onClick={() => void update(order, "CANCELLED")} disabled={busy === order.id}>Cancel</button></>;
@@ -67,8 +95,8 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
   return <main className={styles.page}>
     <header className={styles.header}><div><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/checkout`} className={styles.back}>← Back to POS</Link><span className={styles.kicker}>CUSTOMER COMMERCE</span><h1>Online orders</h1><p>Review customer requests, confirm availability and manage fulfilment.</p></div><button className={styles.refresh} onClick={() => void load()}>↻ Refresh</button></header>
     {error && <div className={styles.error} role="alert">{error}</div>}{notice && <div className={styles.success} role="status">{notice}</div>}
-    <section className={styles.metrics}><article><span>New orders</span><strong>{counts.NEW}</strong></article><article><span>Confirmed</span><strong>{counts.CONFIRMED}</strong></article><article><span>Ready for collection</span><strong>{counts.READY}</strong></article><article><span>All orders</span><strong>{orders.length}</strong></article></section>
-    <section className={styles.listCard}><div className={styles.listHead}><div><span className={styles.kicker}>BRANCH INBOX</span><h2>Order queue</h2></div><select value={filter} onChange={e => setFilter(e.target.value)}><option value="ALL">All orders</option><option value="NEW">New</option><option value="CONFIRMED">Confirmed</option><option value="READY">Ready</option><option value="FULFILLED">Fulfilled</option><option value="CANCELLED">Cancelled</option></select></div>
+    <section className={styles.metrics}><article><span>New orders</span><strong>{counts.NEW}</strong></article><article><span>Confirmed</span><strong>{counts.CONFIRMED}</strong></article><article><span>Ready for collection</span><strong>{counts.READY}</strong></article><article><span>All orders</span><strong>{totalOrders}</strong></article></section>
+    <section className={styles.listCard}><div className={styles.listHead}><div><span className={styles.kicker}>BRANCH INBOX</span><h2>Order queue</h2></div><div className={styles.queueTools}><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer, phone or order…" aria-label="Search online orders"/><select value={filter} onChange={e => setFilter(e.target.value)}><option value="ALL">All orders</option><option value="NEW">New</option><option value="CONFIRMED">Confirmed</option><option value="READY">Ready</option><option value="FULFILLED">Fulfilled</option><option value="CANCELLED">Cancelled</option></select></div></div>
       {loading ? <div className={styles.empty}>Loading orders…</div> : visible.length === 0 ? <div className={styles.empty}>No orders in this view yet. New customer requests will appear here.</div> :
       <div className={styles.orders}>{visible.map(order => <article className={styles.order} key={order.id}>
         <div className={styles.orderTop}><div><span className={styles.orderRef}>#{order.reference}</span><span className={styles.date}>{new Date(order.createdAt).toLocaleString()}</span></div><span className={styles[order.status.toLowerCase()]}>{labels[order.status]}</span></div>
@@ -77,6 +105,7 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
         {order.customerNote && <p className={styles.note}><b>Customer note:</b> {order.customerNote}</p>}
         <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus}</span><div>{actions(order)}</div></div>
       </article>)}</div>}
+      {hasMore && <div className={styles.loadMore}><span>{orders.length} loaded · {totalOrders} total</span><button type="button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more orders"}</button></div>}
     </section>
     <p className={styles.disclaimer}>Confirming an order reserves tracked stock. Cancellation releases it; fulfilment deducts it from inventory. Payment is not collected here: only record PAID after an authorized staff member independently verifies the transaction reference.</p>
   </main>;
