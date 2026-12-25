@@ -29,7 +29,14 @@ export default async function WorkspaceModulePage({
         <span className={item.implementation === "Operational screen" ? "module-status status-foundation" : "module-status"}>
           {item.implementation === "Operational screen" ? "Operational screen available · workspace required" : item.implementation === "UI foundation" ? "UI foundation only" : "Implementation pending"}
         </span>
-        {item.operationalPath ? (
+        {item.route ? (
+          <div className="module-route-note">
+            <strong>Operational screen route</strong>
+            <code>{item.route}</code>
+            <p>This workspace is protected by platform-administrator access.</p>
+            <Link href={item.route}>Open security workspace ↗</Link>
+          </div>
+        ) : item.operationalPath ? (
           <div className="module-route-note">
             <strong>Operational screen route</strong>
             <code>{`/organizations/[slug]/branches/[branchId]/${item.operationalPath}`}</code>
