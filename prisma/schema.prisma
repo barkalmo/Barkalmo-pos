@@ -1338,6 +1338,8 @@ model PayrollLine {
   baseSalary     Decimal @db.Decimal(18, 2)
   allowance      Decimal @default(0) @db.Decimal(18, 2)
   deductions     Decimal @default(0) @db.Decimal(18, 2)
+  unpaidLeaveDays Decimal @default(0) @db.Decimal(6, 2)
+  unpaidLeaveDeduction Decimal @default(0) @db.Decimal(18, 2)
   grossPay       Decimal @db.Decimal(18, 2)
   netPay         Decimal @db.Decimal(18, 2)
   note           String?
