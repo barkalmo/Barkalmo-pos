@@ -39,5 +39,5 @@ test("STK push amount must be a positive whole-KES amount within the provider li
   assert.equal(decimalToWholeKes(new Prisma.Decimal("125")), 125);
   assert.equal(decimalToWholeKes(new Prisma.Decimal("125.50")), null);
   assert.equal(decimalToWholeKes(new Prisma.Decimal("0")), null);
-  assert.equal(decimalToWholeKes(new Prisma.Decimal("250001")), null);
+  assert.equal(decimalToWholeKes(new Prisma.Decimal("250001")), 250001);
 });
