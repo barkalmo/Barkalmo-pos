@@ -4,7 +4,8 @@ export type WorkspaceModule = {
   group: "Operations" | "Growth" | "Management" | "Platform";
   summary: string;
   capabilities: string[];
-  implementation: "UI foundation" | "Planned";
+  implementation: "Operational screen" | "UI foundation" | "Planned";
+  operationalPath?: string;
 };
 
 export const WORKSPACE_MODULES: WorkspaceModule[] = [
