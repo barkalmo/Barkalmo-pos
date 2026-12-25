@@ -92,9 +92,9 @@ export function ReportsDashboard({
       [],
       ["Sales summary"],
       ["Transactions", data.sales.transactions],
-      ["Subtotal", data.sales.subtotal],
-      ["Tax", data.sales.tax],
-      ["Gross sales", data.sales.gross],
+      ["Original subtotal", data.sales.subtotal],
+      ["Original tax", data.sales.tax],
+      ["Gross sales before returns", data.sales.gross],
       ["Returns and refunds", data.sales.returns],
       ["Net sales", data.sales.net],
       [],
@@ -153,7 +153,7 @@ export function ReportsDashboard({
       {error && <div className={styles.error} role="alert"><strong>Reports could not be loaded.</strong><span>{error}</span><button onClick={() => void load()}>Try again</button></div>}
 
       <section className={styles.metrics} aria-label="Sales summary">
-        <article><span>COMPLETED TRANSACTIONS</span><strong>{loading ? "—" : (data?.sales.transactions ?? 0).toLocaleString("en-KE")}</strong><small>Within selected dates</small></article>
+        <article><span>RECEIPTS</span><strong>{loading ? "—" : (data?.sales.transactions ?? 0).toLocaleString("en-KE")}</strong><small>Including returned receipts</small></article>
         <article><span>NET SALES</span><strong>{loading ? "—" : money(data?.sales.net ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Returns: {money(data?.sales.returns ?? "0", data?.organization.currencyCode ?? "KES")}</small></article>
         <article><span>FINANCE INCOME</span><strong>{loading ? "—" : money(data?.finance.income ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Active ledger entries</small></article>
         <article><span>FINANCE EXPENSES</span><strong>{loading ? "—" : money(data?.finance.expenses ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Active ledger entries</small></article>
