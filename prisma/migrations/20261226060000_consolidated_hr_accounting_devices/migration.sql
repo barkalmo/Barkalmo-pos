@@ -97,3 +97,22 @@ CREATE TABLE "Device" (
 );
 CREATE UNIQUE INDEX "Device_organizationId_serialNumber_key" ON "Device"("organizationId","serialNumber");
 CREATE INDEX "Device_organizationId_branchId_status_idx" ON "Device"("organizationId","branchId","status");
+
+ALTER TABLE "PayrollLine" ADD COLUMN "unpaidLeaveDays" DECIMAL(6,2) NOT NULL DEFAULT 0;
+ALTER TABLE "PayrollLine" ADD COLUMN "unpaidLeaveDeduction" DECIMAL(18,2) NOT NULL DEFAULT 0;
+
+INSERT INTO "Permission" ("id","code","description","createdAt") VALUES
+  ('perm-payroll-read','payroll.read','View branch payroll profiles and payroll runs',CURRENT_TIMESTAMP),
+  ('perm-payroll-manage','payroll.manage','Manage employee pay profiles and payroll runs',CURRENT_TIMESTAMP),
+  ('perm-payroll-approve','payroll.approve','Approve and mark payroll runs paid',CURRENT_TIMESTAMP),
+  ('perm-accounting-read','accounting.read','View chart of accounts and journal entries',CURRENT_TIMESTAMP),
+  ('perm-accounting-manage','accounting.manage','Manage accounts and post balanced journal entries',CURRENT_TIMESTAMP),
+  ('perm-devices-read','devices.read','View registered branch devices',CURRENT_TIMESTAMP),
+  ('perm-devices-manage','devices.manage','Register and manage branch devices',CURRENT_TIMESTAMP)
+ON CONFLICT ("code") DO UPDATE SET "description"=EXCLUDED."description";
+
+INSERT INTO "RolePermission" ("id","roleId","permissionId","createdAt")
+SELECT 'grant-' || md5(r."id" || ':' || p."id"), r."id", p."id", CURRENT_TIMESTAMP
+FROM "Role" r JOIN "Permission" p ON p."code" IN ('payroll.read','payroll.manage','payroll.approve','accounting.read','accounting.manage','devices.read','devices.manage')
+WHERE r."key"='owner'
+ON CONFLICT ("roleId","permissionId") DO NOTHING;
