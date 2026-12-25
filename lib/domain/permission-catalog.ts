@@ -12,6 +12,7 @@ export const PERMISSION_CATALOG = [
   ["inventory.read", "View branch stock and inventory movements"],
   ["inventory.movement.create", "Record authorized inventory movements"],
   ["inventory.count.manage", "Create, count, submit and approve stocktakes"],
+  ["inventory.transfer", "Transfer inventory between assigned branches"],
   ["sales.read", "View sales and receipts"],
   ["sales.create", "Create and complete sales"],
   ["sales.refund", "Approve and process sale refunds"],
