@@ -218,7 +218,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
         <div className="employee-panel-heading"><div><span className="employee-eyebrow">ACCESS REQUESTS</span><h2>Invitations <span>{invitations.filter((item) => item.status === "pending").length} pending</span></h2></div></div>
         {invitations.length === 0 ? <p className="employee-empty">No invitations have been created for this branch.</p> : <div className="employee-table-wrap"><table><thead><tr><th>Invitee</th><th>Roles</th><th>Expires</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td><strong>{invitation.displayName}</strong><small>{invitation.email}</small></td><td>{invitation.roles.map((role) => role.name).join(", ")}</td><td>{new Date(invitation.expiresAt).toLocaleString()}</td><td><span className={`employee-status employee-status-${invitation.status}`}>{invitation.status}</span></td><td>{canInvite && invitation.status === "pending" && <button type="button" className="employee-danger-link" disabled={busy} onClick={() => void revokeInvitation(invitation.id)}>Revoke</button>}</td></tr>)}</tbody></table></div>}
       </section>
-      <p className="employee-footnote">Role changes and invitation actions are permission-checked by the server and recorded in the organization audit trail. Email delivery and email ownership verification are not yet connected.</p>
+      <p className="employee-footnote">Role changes, branch access changes and invitation actions are permission-checked by the server and recorded in the organization audit trail. Email delivery and email ownership verification are not yet connected.</p>
     </main>
   );
 }
