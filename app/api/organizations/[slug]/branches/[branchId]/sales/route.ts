@@ -22,17 +22,39 @@ function errorResponse(error: unknown, fallback: string) {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ slug: string; branchId: string }> },
 ) {
   const { slug, branchId } = await params;
+  const from = request.nextUrl.searchParams.get("from");
+  const to = request.nextUrl.searchParams.get("to");
+  const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+  if ((from && !datePattern.test(from)) || (to && !datePattern.test(to))) {
+    return NextResponse.json({ error: "Date filters must use YYYY-MM-DD." }, { status: 400 });
+  }
+  const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : null;
+  const toDate = to ? new Date(`${to}T00:00:00.000Z`) : null;
+  if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime())) ||
+      (fromDate && fromDate.toISOString().slice(0, 10) !== from) ||
+      (toDate && toDate.toISOString().slice(0, 10) !== to) ||
+      (fromDate && toDate && fromDate > toDate)) {
+    return NextResponse.json({ error: "Enter a valid date range with the start date on or before the end date." }, { status: 400 });
+  }
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "sales.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const sales = await prisma.sale.findMany({
-      where: { branchId: actor.branchId },
+      where: {
+        branchId: actor.branchId,
+        ...(fromDate || toDate ? {
+          createdAt: {
+            ...(fromDate ? { gte: fromDate } : {}),
+            ...(toDate ? { lt: new Date(toDate.getTime() + 24 * 60 * 60 * 1000) } : {}),
+          },
+        } : {}),
+      },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take: 200,
       select: {
         id: true, receiptNo: true, status: true, subtotal: true, taxTotal: true, grandTotal: true,
         loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true,
