@@ -182,3 +182,14 @@ a { text-underline-offset: 3px; }
  .org-admin-branch-form button { width:100%; }
  .org-admin-heading-actions { align-items:flex-end; flex-direction:column; }
 }
+
+.org-admin-settings { display:grid; gap:16px; max-width:760px; padding:20px; border:1px solid var(--bk-line); border-radius:15px; background:#fff; }
+.org-admin-setting-field { display:grid; gap:7px; }
+.org-admin-setting-field label { color:#64776a; font-size:10px; font-weight:800; }
+.org-admin-setting-field input { width:100%; min-height:42px; padding:10px 12px; border:1px solid var(--bk-line); border-radius:9px; color:var(--bk-ink); background:#fff; font:inherit; font-size:12px; }
+.org-admin-setting-field input:disabled { background:#f4f6f3; color:#718277; }
+.org-admin-setting-field small { color:var(--bk-muted); font-size:10px; }
+.org-admin-setting-meta { display:flex; flex-wrap:wrap; gap:16px; padding-top:13px; border-top:1px solid #edf1ed; color:var(--bk-muted); font-size:10px; }
+.org-admin-setting-meta strong { display:block; margin-top:5px; color:var(--bk-ink); }
+.org-admin-save-button { justify-self:start; min-height:39px; padding:0 16px; border:0; border-radius:9px; background:var(--bk-forest); color:#fff; font:700 11px var(--font-body); cursor:pointer; }
+.org-admin-save-button:disabled { opacity:.5; cursor:not-allowed; }
