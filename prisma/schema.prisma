@@ -169,6 +169,7 @@ model Organization {
   roles              Role[]
   auditEvents        AuditEvent[]
   inventoryMovements InventoryMovement[]
+  inventoryReorderRules InventoryReorderRule[]
   suppliers           Supplier[]
   purchaseOrders      PurchaseOrder[]
   customers Customer[]
@@ -270,6 +271,7 @@ model Branch {
   status             RecordStatus        @default(ACTIVE)
   organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inventory          InventoryBalance[]
+  reorderRules       InventoryReorderRule[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
   purchaseOrders     PurchaseOrder[]
@@ -299,6 +301,7 @@ model Product {
   organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   codes           ProductBarcode[]
   inventory       InventoryBalance[]
+  reorderRules    InventoryReorderRule[]
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
   purchaseOrderLines PurchaseOrderLine[]
@@ -336,6 +339,24 @@ model InventoryBalance {
   updatedAt DateTime @updatedAt
   @@unique([branchId, productId])
   @@index([productId])
+}
+
+
+model InventoryReorderRule {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  productId      String
+  minimumQuantity Decimal @db.Decimal(18, 3)
+  targetQuantity  Decimal @db.Decimal(18, 3)
+  active         Boolean  @default(true)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch   @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  product        Product  @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([branchId, productId])
+  @@index([organizationId, branchId, active])
 }
 
 model InventoryMovement {
