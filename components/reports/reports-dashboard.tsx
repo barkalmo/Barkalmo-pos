@@ -17,8 +17,8 @@ type ReportData = {
 
 const money = (value: string | number, currencyCode: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency: currencyCode, currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value));
-const dateLabel = (value: string, timeZone: string) =>
-  new Intl.DateTimeFormat("en", { timeZone, day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00.000Z`));
+const dateLabel = (value: string) =>
+  new Intl.DateTimeFormat("en", { timeZone: "UTC", day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00.000Z`));
 
 function csvCell(value: string | number) {
   const text = String(value);
@@ -36,11 +36,8 @@ export function ReportsDashboard({
     () => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/reports`,
     [organizationSlug, branchId],
   );
-  const today = new Date();
-  const [from, setFrom] = useState(
-    new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)).toISOString().slice(0, 10),
-  );
-  const [to, setTo] = useState(today.toISOString().slice(0, 10));
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -51,11 +48,17 @@ export function ReportsDashboard({
     else setLoading(true);
     setError("");
     try {
-      const params = new URLSearchParams({ from, to });
-      const response = await fetch(`${endpoint}?${params.toString()}`, { cache: "no-store" });
+      const params = new URLSearchParams();
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      const query = params.size ? `?${params.toString()}` : "";
+      const response = await fetch(`${endpoint}${query}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Unable to load reports for this branch.");
-      setData(result as ReportData);
+      const report = result as ReportData;
+      setData(report);
+      if (!from) setFrom(report.range.from);
+      if (!to) setTo(report.range.to);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load reports.");
       if (!quiet) setData(null);
@@ -140,9 +143,9 @@ export function ReportsDashboard({
       </header>
 
       <section className={styles.filters} aria-label="Report date range">
-        <label>From<input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></label>
-        <label>To<input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} /></label>
-        <span>Maximum range: 366 days</span>
+        <label>From<input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label>
+        <label>To<input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
+        <span>Dates use the organization time zone · Maximum range: 366 days</span>
       </section>
 
       {error && <div className={styles.error} role="alert"><strong>Reports could not be loaded.</strong><span>{error}</span><button onClick={() => void load()}>Try again</button></div>}
@@ -163,7 +166,7 @@ export function ReportsDashboard({
                 <div className={styles.barColumn} key={item.day}>
                   <strong>{money(item.gross, data?.organization.currencyCode ?? "KES")}</strong>
                   <div className={styles.barTrack}><span style={{ height: `${Math.max(3, Number(item.gross) / maxDailyGross * 100)}%` }} /></div>
-                  <small>{dateLabel(item.day, data?.organization.timeZone ?? "Africa/Nairobi")}</small>
+                  <small>{dateLabel(item.day)}</small>
                   <small>{item.transactions} tx</small>
                 </div>
               ))}
