@@ -292,7 +292,7 @@ export async function POST(
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "sale.return.processed", entityType: "SaleReturn", entityId: record.id,
-          metadata: { saleId: sale.id, receiptNo: sale.receiptNo, reference, refundMethod, refundAmount: calculated.toString(), lineCount: requested.length, fullyReturned, loyaltyAdjustmentCount },
+          metadata: { saleId: sale.id, receiptNo: sale.receiptNo, reference, refundMethod: refundMethod as PaymentMethod, refundAmount: calculated.toString(), lineCount: requested.length, fullyReturned, loyaltyAdjustmentCount },
         },
       });
       return { record, replayed: false };
