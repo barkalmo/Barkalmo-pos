@@ -902,6 +902,7 @@ model Promotion {
   active         Boolean @default(true)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   redemptions    PromotionRedemption[]
+  products       Product[]
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   @@unique([organizationId, id])
