@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentSession } from "@/lib/auth/session";
+import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 
 export class OrganizationContextError extends Error {
   constructor(
@@ -30,8 +31,9 @@ export async function requireOrganizationBranchContext(
     throw new OrganizationContextError("Organization not found", 404);
   }
 
+  const platformAdmin = await hasActivePlatformAdminGrant(session.user.id);
   const now = new Date();
-  const membership = await prisma.membership.findFirst({
+  const membership = platformAdmin ? null : await prisma.membership.findFirst({
     where: {
       organizationId: organization.id,
       userId: session.user.id,
@@ -55,7 +57,7 @@ export async function requireOrganizationBranchContext(
     },
   });
 
-  if (!membership) {
+  if (!membership && !platformAdmin) {
     throw new OrganizationContextError("Active organization membership required", 403);
   }
 
@@ -71,23 +73,23 @@ export async function requireOrganizationBranchContext(
     throw new OrganizationContextError("Branch not found", 404);
   }
 
-  if (!membership.branches.some((assignment) => assignment.branchId === branch.id)) {
+  if (!platformAdmin && !membership!.branches.some((assignment) => assignment.branchId === branch.id)) {
     throw new OrganizationContextError("Branch access denied", 403);
   }
 
-  if (membership.roles.some((assignment) => assignment.role.organizationId !== organization.id)) {
+  if (membership && membership.roles.some((assignment) => assignment.role.organizationId !== organization.id)) {
     throw new OrganizationContextError("Invalid role assignment", 403);
   }
 
-  const permissions = membership.roles.flatMap((assignment) =>
+  const permissions = platformAdmin ? ["*"] : (membership?.roles.flatMap((assignment) =>
     assignment.role.permissions.map((grant) => grant.permission.code),
-  );
+  ) ?? []);
 
   return {
     userId: session.user.id,
     organizationId: organization.id,
     organizationSlug: organization.slug,
-    membershipId: membership.id,
+    membershipId: membership?.id ?? null,
     branchId: branch.id,
     branchName: branch.name,
     permissions,
