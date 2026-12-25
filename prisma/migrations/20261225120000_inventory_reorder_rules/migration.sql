@@ -1,3 +1,9 @@
+-- Composite tenant keys are required targets for the tenant-scoped foreign keys below.
+-- The entity IDs are globally unique, but PostgreSQL still requires an exact
+-- unique key matching the referenced column list.
+CREATE UNIQUE INDEX "Branch_organizationId_id_key" ON "Branch"("organizationId", "id");
+CREATE UNIQUE INDEX "Product_organizationId_id_key" ON "Product"("organizationId", "id");
+
 CREATE TABLE "InventoryReorderRule" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,
