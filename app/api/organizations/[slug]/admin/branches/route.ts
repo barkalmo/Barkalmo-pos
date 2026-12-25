@@ -21,7 +21,17 @@ async function getActor(slug: string) {
     },
     include: {
       branches: { select: { branchId: true } },
-      roles: { include: { role: { include: { permissions: { include: { permission: { select: { code: true } } } } } } },
+      roles: {
+        include: {
+          role: {
+            include: {
+              permissions: {
+                include: { permission: { select: { code: true } } },
+              },
+            },
+          },
+        },
+      },
     },
   });
   if (!membership || membership.roles.some(({ role }) => role.organizationId !== organization.id)) {
