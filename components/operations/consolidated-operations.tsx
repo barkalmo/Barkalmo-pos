@@ -1,4 +1,6 @@
 "use client";
+
+/* eslint-disable react-hooks/set-state-in-effect -- async mount-time data loading is intentional in these branch workspaces. */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import styles from "./operations.module.css";
 
