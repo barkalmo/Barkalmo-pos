@@ -28,7 +28,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         { supplier: { name: { contains: search, mode: "insensitive" } } },
       ] } : {}),
     };
-    const [orders, total, products] = await Promise.all([
+    const [orders, total, products, statusGroups, overdueOrders] = await Promise.all([
       prisma.purchaseOrder.findMany({
         where: orderWhere,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -37,9 +37,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       }),
       prisma.purchaseOrder.count({ where: orderWhere }),
       prisma.product.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, unitOfMeasure: true, quantityScale: true, trackInventory: true } }),
+      prisma.purchaseOrder.groupBy({
+        by: ["status"],
+        where: { organizationId: actor.organizationId, branchId: actor.branchId },
+        _count: { _all: true },
+      }),
+      prisma.purchaseOrder.count({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, status: { in: ["ORDERED", "PARTIALLY_RECEIVED"] }, expectedAt: { lt: new Date() } },
+      }),
     ]);
+    const statusCounts = Object.fromEntries(statusGroups.map(group => [group.status, group._count._all]));
     return NextResponse.json({
       page, pageSize, total, hasMore: page * pageSize < total,
+      summary: {
+        total: Object.values(statusCounts).reduce((sum, count) => sum + count, 0),
+        open: (statusCounts.ORDERED || 0) + (statusCounts.PARTIALLY_RECEIVED || 0),
+        overdue: overdueOrders,
+        byStatus: statusCounts,
+      },
       orders: orders.map(o => ({ ...o, orderedAt: o.orderedAt?.toISOString() ?? null, expectedAt: o.expectedAt?.toISOString() ?? null, receivedAt: o.receivedAt?.toISOString() ?? null, lines: o.lines.map(l => ({ ...l, orderedQuantity: l.orderedQuantity.toString(), receivedQuantity: l.receivedQuantity.toString(), unitCost: l.unitCost.toString() })) })),
       products,
     });
