@@ -183,7 +183,7 @@ export default async function OrganizationAdminPage({
 
         {hasPermission(permissions, "audit.read") ? (
           <section className="org-admin-section">
-            <div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">ACCOUNTABILITY</span><h2>Recent organisation activity</h2><p>Latest recorded events available to your audit permission.</p></div></div>
+            <div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">ACCOUNTABILITY</span><h2>Recent organisation activity</h2><p>Latest recorded events available to your audit permission.</p></div><Link className="org-admin-manage-link" href={`/organizations/${slug}/admin/audit`}>View audit history ↗</Link></div>
             <div className="org-admin-audit">
               {recentActivity.map((event) => (
                 <article key={event.id}><span className="org-admin-audit-dot" /><div><strong>{event.action.replaceAll(".", " ")}</strong><small>{event.actor?.displayName ?? "System"} · {event.entityType}</small></div><time dateTime={event.createdAt.toISOString()}>{event.createdAt.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time></article>
