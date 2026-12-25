@@ -167,7 +167,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           await tx.onlineStockReservation.create({ data: {
             organizationId: actor.organizationId, orderId: current.id, branchId: actor.branchId,
             productId: line.productId, quantity: line.quantity,
-            expiresAt: current.paymentStatus === "PAID_VERIFIED" ? null : new Date(Date.now() + 30 * 60 * 1000),
+            expiresAt: (paymentStatus === "PAID_VERIFIED" || current.paymentStatus === "PAID_VERIFIED") ? null : new Date(Date.now() + 30 * 60 * 1000),
           } });
         }
       }
