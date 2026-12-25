@@ -495,6 +495,9 @@ model WarehouseLot {
   productId         String
   lotCode           String
   sourceLotCode     String?
+  purchaseOrderId   String?
+  purchaseOrderLineId String?
+  supplierId        String?
   expiryDate        DateTime?
   receivedQuantity  Decimal  @db.Decimal(18, 3)
   remainingQuantity Decimal  @db.Decimal(18, 3)
@@ -504,6 +507,7 @@ model WarehouseLot {
   product           Product @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
   @@unique([warehouseId, productId, lotCode])
   @@index([organizationId, warehouseId, productId, expiryDate, remainingQuantity])
+  @@index([organizationId, purchaseOrderId, purchaseOrderLineId])
 }
 
 model WarehouseMovement {
