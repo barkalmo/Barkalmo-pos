@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@/generated/prisma/client";
 import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
