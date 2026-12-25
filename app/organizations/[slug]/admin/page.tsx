@@ -72,6 +72,8 @@ export default async function OrganizationAdminPage({
     hasPermission(permissions, "branches.read") ||
     hasPermission(permissions, "branches.manage") ||
     hasPermission(permissions, "employees.manage") ||
+    hasPermission(permissions, "employees.invite") ||
+    hasPermission(permissions, "employees.roles.assign") ||
     hasPermission(permissions, "audit.read");
   if (!canAdminister) notFound();
 
@@ -163,11 +165,20 @@ export default async function OrganizationAdminPage({
           {!hasPermission(permissions, "branches.manage") ? (
             <p className="org-admin-note">Branch creation and configuration require the Branches management permission.</p>
           ) : (
-            <p className="org-admin-note">Branch overview is available here. Dedicated branch creation and configuration screens are still being implemented.</p>
+            <p className="org-admin-note">Branch creation and name updates are available in the dedicated branch administration workspace.</p>
           )}
         </section>
 
         {hasPermission(permissions, "organization.read") || hasPermission(permissions, "organization.manage") ? <section className="org-admin-section"><div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">CONFIGURATION</span><h2>Organisation profile</h2><p>Manage the organisation name and workspace identity.</p></div><Link className="org-admin-manage-link" href={`/organizations/${slug}/admin/settings`}>Open settings ↗</Link></div></section> : null}
+
+        {hasPermission(permissions, "employees.read") || hasPermission(permissions, "employees.manage") || hasPermission(permissions, "employees.invite") || hasPermission(permissions, "employees.roles.assign") ? (
+          <section className="org-admin-section">
+            <div className="org-admin-section-heading">
+              <div><span className="org-admin-eyebrow">PEOPLE & ACCESS</span><h2>Team and roles</h2><p>Review organisation memberships, branch access and role permission sets.</p></div>
+              <Link className="org-admin-manage-link" href={`/organizations/${slug}/admin/team`}>Open team administration ↗</Link>
+            </div>
+          </section>
+        ) : null}
 
         <section className="org-admin-section">
           <div className="org-admin-section-heading">
@@ -190,7 +201,7 @@ export default async function OrganizationAdminPage({
             <div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">ACCOUNTABILITY</span><h2>Recent organisation activity</h2><p>Latest recorded events available to your audit permission.</p></div><Link className="org-admin-manage-link" href={`/organizations/${slug}/admin/audit`}>View audit history ↗</Link></div>
             <div className="org-admin-audit">
               {recentActivity.map((event) => (
-                <article key={event.id}><span className="org-admin-audit-dot" /><div><strong>{event.action.replaceAll(".", " ")}</strong><small>{event.actor?.displayName ?? "System"} · {event.entityType}</small></div><time dateTime={event.createdAt.toISOString()}>{event.createdAt.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time></article>
+                <article key={event.id}><span className="org-admin-audit-dot" /><div><strong>{event.action.replace(/\./g, " ")}</strong><small>{event.actor?.displayName ?? "System"} · {event.entityType}</small></div><time dateTime={event.createdAt.toISOString()}>{event.createdAt.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time></article>
               ))}
               {recentActivity.length === 0 ? <p className="org-admin-empty">No organisation activity has been recorded yet.</p> : null}
             </div>
