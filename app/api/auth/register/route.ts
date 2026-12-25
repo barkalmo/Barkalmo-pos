@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { hashPassword } from "@/lib/auth/password";
 import { createUserSession, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "@/lib/auth/session";
 import { PERMISSION_CATALOG } from "@/lib/domain/permission-catalog";
@@ -20,24 +21,6 @@ function slugify(value: string) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
 }
 
-function allowedOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-
-  try {
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const host = forwardedHost || request.headers.get("host");
-    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const protocol = forwardedProto || request.nextUrl.protocol.replace(/:$/, "");
-
-    if (!host || !protocol || !/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return false;
-    if (protocol !== "https" && protocol !== "http") return false;
-
-    return new URL(origin).origin === new URL(`${protocol}://${host}`).origin;
-  } catch {
-    return false;
-  }
-}
 
 async function enforceSignupRateLimit(request: NextRequest) {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -70,7 +53,7 @@ async function enforceSignupRateLimit(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!allowedOrigin(request)) {
+  if (!isSameRequestOrigin(request)) {
     return NextResponse.json({ error: "Request origin not allowed." }, { status: 403 });
   }
 

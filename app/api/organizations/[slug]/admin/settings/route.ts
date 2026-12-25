@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 
 export const runtime = "nodejs";
 
@@ -36,15 +37,6 @@ async function getActor(slug: string) {
   return { session, organization, permissions };
 }
 
-function originAllowed(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try {
-    const host = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host");
-    const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || request.nextUrl.protocol.replace(/:$/, "");
-    return !!host && new URL(origin).origin === `${proto}://${host}`;
-  } catch { return false; }
-}
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -61,7 +53,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
-  if (!originAllowed(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
+  if (!isSameRequestOrigin(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   const { slug } = await params;
   let body: unknown;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "A valid JSON body is required" }, { status: 400 }); }

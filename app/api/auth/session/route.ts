@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth/password";
 import {
@@ -21,24 +22,6 @@ const INVALID_CREDENTIALS = {
   error: "Invalid email or password",
 };
 
-function originIsAllowed(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-
-  try {
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const host = forwardedHost || request.headers.get("host");
-    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const protocol = forwardedProto || request.nextUrl.protocol.replace(/:$/, "");
-
-    if (!host || !protocol || !/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return false;
-    if (protocol !== "https" && protocol !== "http") return false;
-
-    return new URL(origin).origin === new URL(`${protocol}://${host}`).origin;
-  } catch {
-    return false;
-  }
-}
 
 export async function GET() {
   const session = await getCurrentSession();
@@ -58,7 +41,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  if (!originIsAllowed(request)) {
+  if (!isSameRequestOrigin(request)) {
     return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   }
 
@@ -153,7 +136,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  if (!originIsAllowed(request)) {
+  if (!isSameRequestOrigin(request)) {
     return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   }
 
