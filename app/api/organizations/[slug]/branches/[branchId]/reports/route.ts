@@ -98,16 +98,27 @@ export async function GET(
         ORDER BY 1 ASC
       `),
       prisma.$queryRaw<Array<{ method: PaymentMethod; amount: string; transactions: number }>>(Prisma.sql`
-        SELECT p."method", COALESCE(SUM(p."amount"), 0)::text AS amount,
-               COUNT(DISTINCT s."id")::int AS transactions
-        FROM "Payment" p
-        INNER JOIN "Sale" s ON s."id" = p."saleId"
-        WHERE s."branchId" = ${actor.branchId}
-          AND s."status" IN ('COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED')
-          AND s."createdAt" >= ${salesFrom}
-          AND s."createdAt" < ${salesUntil}
-        GROUP BY p."method"
-        ORDER BY SUM(p."amount") DESC
+        SELECT tender."method", COALESCE(SUM(tender."amount"), 0)::text AS amount,
+               COUNT(DISTINCT tender."saleId")::int AS transactions
+        FROM (
+          SELECT p."method", p."amount", s."id" AS "saleId"
+          FROM "Payment" p
+          INNER JOIN "Sale" s ON s."id" = p."saleId"
+          WHERE s."branchId" = ${actor.branchId}
+            AND s."status" IN ('COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+            AND s."createdAt" >= ${salesFrom}
+            AND s."createdAt" < ${salesUntil}
+          UNION ALL
+          SELECT sr."refundMethod" AS "method", -sr."total" AS "amount", s."id" AS "saleId"
+          FROM "SaleReturn" sr
+          INNER JOIN "Sale" s ON s."id" = sr."saleId"
+          WHERE s."branchId" = ${actor.branchId}
+            AND s."status" IN ('PARTIALLY_REFUNDED', 'REFUNDED')
+            AND s."createdAt" >= ${salesFrom}
+            AND s."createdAt" < ${salesUntil}
+        ) tender
+        GROUP BY tender."method"
+        ORDER BY SUM(tender."amount") DESC
       `),
       prisma.$queryRaw<Array<{ productId: string; name: string; sku: string; quantity: string; revenue: string }>>(Prisma.sql`
         SELECT p."id" AS "productId", p."name", p."sku",
