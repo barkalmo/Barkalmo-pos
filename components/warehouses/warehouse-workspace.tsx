@@ -178,11 +178,13 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
       <div className={styles.heading}><div><p className={styles.eyebrow}>LOT TRACEABILITY & EXPIRY</p><h2>Active warehouse lots</h2><p className={styles.subtitle}>Remaining stock by batch, ordered by earliest expiry. Expiry alerts are informational; dispatch still enforces FEFO and blocks expired lots.</p></div></div>
       {selected.lots.length === 0 ? <p className={styles.empty}>No active warehouse lots with remaining stock.</p> : <div className={styles.tableWrap}><table><thead><tr><th>Product</th><th>Lot / source lot</th><th>Expiry</th><th>Received</th><th>Remaining</th><th>Unit cost</th><th>Purchase order</th></tr></thead><tbody>{selected.lots.map(lot => {
         const expiry = lot.expiryDate ? new Date(lot.expiryDate) : null;
-        const today = new Date(); today.setHours(0, 0, 0, 0);
-        const expiryDay = expiry ? new Date(expiry) : null; expiryDay?.setHours(0, 0, 0, 0);
-        const daysLeft = expiryDay ? Math.ceil((expiryDay.getTime() - today.getTime()) / 86400000) : null;
+        // Expiry values are calendar dates; compare in UTC so the alert does not shift with browser timezone.
+        const today = new Date();
+        const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+        const expiryUtc = expiry ? Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) : null;
+        const daysLeft = expiryUtc === null ? null : Math.ceil((expiryUtc - todayUtc) / 86400000);
         const expiryLabel = daysLeft === null ? "No expiry set" : daysLeft < 0 ? "Expired" : daysLeft === 0 ? "Expires today" : daysLeft <= 30 ? `Due in ${daysLeft} days` : "In date";
-        return <tr key={lot.id}><td>{lot.product.name}<small>{lot.product.sku}</small></td><td><strong>{lot.lotCode}</strong>{lot.sourceLotCode && <small>Source: {lot.sourceLotCode}</small>}</td><td>{expiry ? <><strong>{expiry.toLocaleDateString()}</strong><small>{expiryLabel}</small></> : expiryLabel}</td><td>{Number(lot.receivedQuantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</td><td><strong>{Number(lot.remainingQuantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</strong></td><td>{lot.unitCost === null ? "—" : Number(lot.unitCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td>{lot.purchaseOrderId ? lot.purchaseOrderId : "—"}</td></tr>;
+        return <tr key={lot.id}><td>{lot.product.name}<small>{lot.product.sku}</small></td><td><strong>{lot.lotCode}</strong>{lot.sourceLotCode && <small>Source: {lot.sourceLotCode}</small>}</td><td>{expiry ? <><strong>{new Intl.DateTimeFormat(undefined, { timeZone: "UTC" }).format(expiry)}</strong><small>{expiryLabel}</small></> : expiryLabel}</td><td>{Number(lot.receivedQuantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</td><td><strong>{Number(lot.remainingQuantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</strong></td><td>{lot.unitCost === null ? "—" : Number(lot.unitCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td>{lot.purchaseOrderId ? lot.purchaseOrderId : "—"}</td></tr>;
       })}</tbody></table></div>}
     </section>}
     {selected && <section className={styles.panel}>
