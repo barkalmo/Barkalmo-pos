@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
+import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
 
@@ -25,8 +26,9 @@ export default async function OrganizationTeamPage({
   });
   if (!organization) notFound();
 
+  const platformAdmin = await hasActivePlatformAdminGrant(session.user.id);
   const now = new Date();
-  const actorMembership = await prisma.membership.findFirst({
+  const actorMembership = platformAdmin ? null : await prisma.membership.findFirst({
     where: {
       organizationId: organization.id,
       userId: session.user.id,
@@ -47,17 +49,18 @@ export default async function OrganizationTeamPage({
       },
     },
   });
-  if (!actorMembership || actorMembership.roles.some(({ role }) => role.organizationId !== organization.id)) notFound();
+  if (!actorMembership && !platformAdmin) notFound();
+  if (actorMembership?.roles.some(({ role }) => role.organizationId !== organization.id)) notFound();
 
-  const permissions = actorMembership.roles.flatMap(({ role }) =>
+  const permissions = platformAdmin ? ["*"] : (actorMembership?.roles.flatMap(({ role }) =>
     role.permissions.map(({ permission }) => permission.code),
-  );
+  ) ?? []);
   const canReadEmployees = hasPermission(permissions, "employees.read") || hasPermission(permissions, "employees.manage");
   const canReadAllBranches = hasPermission(permissions, "branches.read") || hasPermission(permissions, "branches.manage");
   const canViewRoles = hasPermission(permissions, "employees.roles.assign") || hasPermission(permissions, "employees.invite");
   if (!canReadEmployees && !canViewRoles) notFound();
 
-  const assignedBranchIds = actorMembership.branches.map(({ branchId }) => branchId);
+  const assignedBranchIds = actorMembership?.branches.map(({ branchId }) => branchId) ?? [];
   const visibleBranches = await prisma.branch.findMany({
     where: {
       organizationId: organization.id,
@@ -143,9 +146,9 @@ export default async function OrganizationTeamPage({
         <div className="org-admin-breadcrumb"><Link href={`/organizations/${slug}/admin`}>ORGANISATION ADMINISTRATION</Link> / TEAM & ROLES</div>
         <section className="org-admin-hero">
           <div>
-            <span className="org-admin-eyebrow">PEOPLE & ACCESS CONTROL</span>
+            <span className="org-admin-eyebrow">{platformAdmin ? "PLATFORM SUPERADMIN · ORGANISATION TEAM" : "PEOPLE & ACCESS CONTROL"}</span>
             <h1>Team administration</h1>
-            <p>{organization.name} · Review employee memberships, branch access and organisation role definitions.</p>
+            <p>{organization.name} · {platformAdmin ? "Platform-wide access to all employee memberships, branches and role definitions." : "Review employee memberships, branch access and organisation role definitions."}</p>
           </div>
           <div className="org-admin-hero-mark" aria-hidden="true">b.</div>
         </section>
