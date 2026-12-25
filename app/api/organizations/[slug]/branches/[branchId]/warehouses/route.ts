@@ -56,3 +56,60 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: "Unable to create warehouse" }, { status: 500 });
   }
 }
+
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+  if (!isSameRequestOrigin(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
+  const { slug, branchId } = await params;
+  let body: unknown;
+  try { body = await request.json(); } catch { return NextResponse.json({ error: "A valid JSON body is required" }, { status: 400 }); }
+  const payload = body && typeof body === "object" ? body as Record<string, unknown> : {};
+  const warehouseId = typeof payload.warehouseId === "string" ? payload.warehouseId : "";
+  const status = payload.status;
+  if (!warehouseId || (status !== "ACTIVE" && status !== "INACTIVE")) {
+    return NextResponse.json({ error: "A warehouse and valid status are required." }, { status: 400 });
+  }
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "inventory.transfer")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const result = await prisma.$transaction(async tx => {
+      const warehouse = await tx.warehouse.findFirst({
+        where: { id: warehouseId, organizationId: actor.organizationId, branchId: actor.branchId },
+        select: { id: true, name: true, status: true },
+      });
+      if (!warehouse) throw new Error("WAREHOUSE_NOT_FOUND");
+      if (warehouse.status === status) return warehouse;
+      if (status === "INACTIVE") {
+        const stock = await tx.warehouseBalance.aggregate({
+          where: { organizationId: actor.organizationId, warehouseId, quantity: { gt: 0 } },
+          _sum: { quantity: true },
+        });
+        if (stock._sum.quantity && stock._sum.quantity.gt(0)) throw new Error("WAREHOUSE_HAS_STOCK");
+      }
+      const updated = await tx.warehouse.update({
+        where: { id: warehouse.id },
+        data: { status },
+        select: { id: true, name: true, status: true },
+      });
+      await tx.auditEvent.create({
+        data: {
+          organizationId: actor.organizationId,
+          branchId: actor.branchId,
+          actorUserId: actor.userId,
+          action: status === "INACTIVE" ? "warehouse.deactivated" : "warehouse.activated",
+          entityType: "Warehouse",
+          entityId: warehouse.id,
+          metadata: { previousStatus: warehouse.status, status },
+        },
+      });
+      return updated;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return NextResponse.json({ warehouse: result });
+  } catch (error) {
+    if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof Error && error.message === "WAREHOUSE_NOT_FOUND") return NextResponse.json({ error: "Warehouse not found in this branch." }, { status: 404 });
+    if (error instanceof Error && error.message === "WAREHOUSE_HAS_STOCK") return NextResponse.json({ error: "Dispatch or transfer all available stock before deactivating this warehouse." }, { status: 409 });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "Warehouse stock changed during this update. Refresh and try again." }, { status: 409 });
+    return NextResponse.json({ error: "Unable to update warehouse status" }, { status: 500 });
+  }
+}
