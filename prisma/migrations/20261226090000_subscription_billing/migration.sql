@@ -1,6 +1,6 @@
 CREATE TYPE "SubscriptionStatus" AS ENUM ('TRIALING','ACTIVE','PAST_DUE','SUSPENDED','CANCELLED');
 CREATE TYPE "SubscriptionBillingCycle" AS ENUM ('MONTHLY','ANNUAL');
-CREATE TYPE "SubscriptionInvoiceStatus" AS ENUM ('OPEN','PAID','OVERDUE','VOID');
+CREATE TYPE "SubscriptionInvoiceStatus" AS ENUM ('OPEN','PARTIALLY_PAID','PAID','OVERDUE','VOID');
 
 CREATE TABLE "SubscriptionPlan" (
   "id" TEXT NOT NULL,
