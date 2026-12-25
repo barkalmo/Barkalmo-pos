@@ -36,7 +36,7 @@ export default async function PlatformAdminPage() {
           <h1>Platform administration</h1>
           <p>Monitor organisation workspaces and platform onboarding from one protected area.</p>
         </div>
-        <Link className="platform-manage-link" href="/platform/organizations/applications">Review applications ↗</Link>
+        <div className="platform-heading-actions"><Link className="platform-manage-link" href="/platform/organizations">All organisations ↗</Link><Link className="platform-manage-link" href="/platform/organizations/applications">Review applications ↗</Link></div>
       </header>
       <section className="platform-applications-details" aria-label="Platform summary">
         <div><small>ALL ORGANISATIONS</small><strong>{organizations}</strong></div>
