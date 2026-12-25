@@ -47,7 +47,6 @@ enum OnlineOrderPaymentStatus {
   PENDING
   PAID_VERIFIED
   FAILED
-  PARTIALLY_REFUNDED
   REFUNDED
 }
 
@@ -67,6 +66,7 @@ enum SaleStatus {
   DRAFT
   COMPLETED
   VOIDED
+  PARTIALLY_REFUNDED
   REFUNDED
 }
 
