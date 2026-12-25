@@ -22,8 +22,30 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         return tx.payrollRun.update({ where: { id: run.id }, data: { status: "APPROVED", approvedById: actor.userId, approvedAt: new Date() } });
       }
       if (action === "MARK_PAID" && run.status === "APPROVED" && paymentReference.length >= 3 && paymentReference.length <= 120) {
-        const result = await tx.payrollRun.update({ where: { id: run.id }, data: { status: "PAID", paidById: actor.userId, paidAt: new Date(), paymentReference } });
-        await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "payroll.run.paid", entityType: "PayrollRun", entityId: run.id, metadata: { paymentReference, totalNet: run.totalNet.toString() } } });
+        const paidAt = new Date();
+        const result = await tx.payrollRun.update({ where: { id: run.id }, data: { status: "PAID", paidById: actor.userId, paidAt, paymentReference } });
+        const [cash, salaries, deductions] = await Promise.all([
+          tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "1000" } }, create: { organizationId: actor.organizationId, code: "1000", name: "Cash at bank", type: "ASSET" }, update: {} }),
+          tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "6000" } }, create: { organizationId: actor.organizationId, code: "6000", name: "Salaries and wages", type: "EXPENSE" }, update: {} }),
+          tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "2200" } }, create: { organizationId: actor.organizationId, code: "2200", name: "Payroll deductions payable", type: "LIABILITY" }, update: {} }),
+        ]);
+        const journalLines: { accountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[] = [
+          { accountId: salaries.id, debit: run.totalGross, credit: new Prisma.Decimal(0) },
+        ];
+        if (run.totalDeductions.isPositive()) journalLines.push({ accountId: deductions.id, debit: new Prisma.Decimal(0), credit: run.totalDeductions });
+        if (run.totalNet.isPositive()) journalLines.push({ accountId: cash.id, debit: new Prisma.Decimal(0), credit: run.totalNet });
+        await tx.journalEntry.create({ data: {
+          organizationId: actor.organizationId, branchId: actor.branchId, reference: `PAYROLL-${run.id}`,
+          description: `Payroll payment for ${run.periodStart.toISOString().slice(0,7)}`, entryDate: new Date(paidAt.toISOString().slice(0,10)+"T00:00:00.000Z"),
+          createdById: actor.userId, lines: { create: journalLines },
+        } });
+        if (run.totalNet.isPositive()) await tx.financeEntry.create({ data: {
+          organizationId: actor.organizationId, branchId: actor.branchId, type: "EXPENSE", category: "Payroll",
+          description: `Net payroll paid for ${run.periodStart.toISOString().slice(0,7)}`, amount: run.totalNet,
+          paymentMethod: "BANK_TRANSFER", reference: paymentReference,
+          entryDate: new Date(paidAt.toISOString().slice(0,10)+"T00:00:00.000Z"), createdById: actor.userId,
+        } });
+        await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "payroll.run.paid", entityType: "PayrollRun", entityId: run.id, metadata: { paymentReference, totalGross: run.totalGross.toString(), totalDeductions: run.totalDeductions.toString(), totalNet: run.totalNet.toString(), journalReference: `PAYROLL-${run.id}` } } });
         return result;
       }
       throw new Error("PAYROLL_INVALID_TRANSITION");
