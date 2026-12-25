@@ -57,7 +57,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       customerPhone: order.customerPhone, customerEmail: order.customerEmail,
       fulfillmentType: order.fulfillmentType, deliveryAddress: order.deliveryAddress,
       customerNote: order.customerNote, status: order.status, subtotal: order.subtotal.toString(),
-      total: order.total.toString(), paymentStatus: order.paymentStatus, paymentReference: order.paymentReference, createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString(),
+      total: order.total.toString(), paymentStatus: order.paymentStatus, paymentReference: order.paymentReference, paymentMethod: order.paymentMethod, createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString(),
       refunds: order.refunds.map(refund => ({ id: refund.id, amount: refund.amount.toString(), providerReference: refund.providerReference, reason: refund.reason, createdAt: refund.createdAt.toISOString() })),
       lines: order.lines.map(line => ({ ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString() })),
     })) });
