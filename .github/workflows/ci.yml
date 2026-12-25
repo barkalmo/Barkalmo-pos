@@ -2,6 +2,8 @@ name: Barkalmo CI
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/lot-expiry-tracking]
   pull_request:
     branches: [main]
 
