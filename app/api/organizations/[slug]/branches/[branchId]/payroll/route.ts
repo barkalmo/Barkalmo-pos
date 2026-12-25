@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 function parseDate(value: unknown) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const d = new Date(value + "T00:00:00.000Z");
-  return d.toISOString().slice(0,10) === value ? d : null;
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0,10) === value ? d : null;
 }
 function fail(error: unknown) {
   if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
