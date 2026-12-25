@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Session = {
@@ -64,7 +65,7 @@ export function PlatformSecurity() {
 
   return <main className="platform-applications">
     <header className="platform-applications-header">
-      <div><a className="platform-back" href="/platform">← Platform overview</a><span className="platform-kicker">BARKALMO PLATFORM OPERATIONS</span><h1>Security & sessions</h1><p>Review active account sessions and revoke access when a device should no longer be signed in.</p></div>
+      <div><Link className="platform-back" href="/platform">← Platform overview</Link><span className="platform-kicker">BARKALMO PLATFORM OPERATIONS</span><h1>Security & sessions</h1><p>Review active account sessions and revoke access when a device should no longer be signed in.</p></div>
       <button type="button" onClick={() => void load(page)} disabled={loading}>Refresh</button>
     </header>
     {error && <p className="platform-message platform-error" role="alert">{error}</p>}
