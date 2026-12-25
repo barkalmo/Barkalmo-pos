@@ -1,18 +1,18 @@
 import Link from "next/link";
-import { OrganizationApplicationForm } from "@/components/organizations/organization-application-form";
+import { SelfRegistrationForm } from "@/components/auth/self-registration-form";
 
 export default function GetStartedPage() {
   return (
     <main className="application-shell">
-      <header className="application-topbar"><Link href="/" className="application-brand"><span>b.</span> barkalmo <small>CLOUD POS</small></Link><Link href="/sign-in">Already have a workspace? Sign in</Link></header>
+      <header className="application-topbar"><Link href="/" className="application-brand"><span>b.</span> barkalmo <small>CLOUD POS</small></Link><Link href="/sign-in">Already registered? Sign in</Link></header>
       <section className="application-intro">
-        <span className="application-kicker">BARKALMO CLOUD POS · BUSINESS ONBOARDING</span>
-        <h1>Bring your business<br />onto one connected platform.</h1>
-        <p>Apply for your organisation&apos;s own secure Barkalmo workspace. Our team reviews each request before creating the business account.</p>
-        <div className="application-benefits"><span>✓ Your own organisation workspace</span><span>✓ Branch and employee access controls</span><span>✓ Shared product and stock foundation</span></div>
+        <span className="application-kicker">BARKALMO CLOUD POS · TEST WORKSPACE</span>
+        <h1>Start using your<br />business workspace.</h1>
+        <p>Create an account and initialise your organisation instantly. Email confirmation and manual approval are disabled for this testing flow.</p>
+        <div className="application-benefits"><span>✓ Immediate account access</span><span>✓ Your own organisation and branch</span><span>✓ Organisation owner permissions</span></div>
       </section>
-      <OrganizationApplicationForm />
-      <footer className="application-footer">Barkalmo Cloud POS · Organisation applications are reviewed before activation.</footer>
+      <SelfRegistrationForm />
+      <footer className="application-footer">Barkalmo Cloud POS · Open self-registration for testing.</footer>
     </main>
   );
 }
