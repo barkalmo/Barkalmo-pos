@@ -9,7 +9,7 @@ type Sale = {
   grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number;
   promotionDiscount: string; createdAt: string;
   customer: { customerCode: string; displayName: string } | null;
-  lines: { quantity: string; unitPrice: string; lineTotal: string; product: { name: string; sku: string } }[];
+  lines: { quantity: string; unitPrice: string; lineTotal: string; product: { name: string; sku: string }; lotAllocations: { quantity: string; lotCode: string; expiryDate: string | null }[] }[];
   payments: { method: string; amount: string; reference: string | null }[];
 };
 
@@ -120,7 +120,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
         <section className={styles.detail} role="dialog" aria-modal="true" aria-labelledby="sale-detail-title">
           <div className={styles.detailHead}><div><p className={styles.eyebrow}>TRANSACTION DETAIL</p><h2 id="sale-detail-title">Receipt</h2><span>{activeSale.receiptNo}</span></div><button className={styles.close} onClick={() => setSelected(null)} aria-label="Close receipt details">×</button></div>
           <div className={styles.detailMeta}><div><span>DATE</span><strong>{dateLabel(activeSale.createdAt)}</strong></div><div><span>CUSTOMER</span><strong>{activeSale.customer?.displayName ?? "Walk-in customer"}</strong></div><div><span>STATUS</span><strong>{activeSale.status}</strong></div></div>
-          <h3>Items sold</h3><div className={styles.detailLines}>{activeSale.lines.map((line, index) => <div key={`${line.product.sku}-${index}`}><span><strong>{line.product.name}</strong><small>{line.product.sku} · {line.quantity} × KES {money(line.unitPrice)}</small></span><strong>KES {money(line.lineTotal)}</strong></div>)}</div>
+          <h3>Items sold</h3><div className={styles.detailLines}>{activeSale.lines.map((line, index) => <div key={`${line.product.sku}-${index}`}><span><strong>{line.product.name}</strong><small>{line.product.sku} · {line.quantity} × KES {money(line.unitPrice)}</small>{line.lotAllocations.length > 0 && <small>Lots: {line.lotAllocations.map(allocation => allocation.lotCode + " (" + allocation.quantity + ")" + (allocation.expiryDate ? " · exp " + new Date(allocation.expiryDate).toLocaleDateString() : "")).join(", ")}</small>}</span><strong>KES {money(line.lineTotal)}</strong></div>)}</div>
           <div className={styles.breakdown}><div><span>Subtotal</span><strong>KES {money(activeSale.subtotal)}</strong></div><div><span>Tax</span><strong>KES {money(activeSale.taxTotal)}</strong></div>{Number(activeSale.promotionDiscount) > 0 && <div><span>Promotion discount</span><strong>− KES {money(activeSale.promotionDiscount)}</strong></div>}{Number(activeSale.loyaltyDiscount) > 0 && <div><span>Loyalty discount ({activeSale.loyaltyPointsRedeemed} points)</span><strong>− KES {money(activeSale.loyaltyDiscount)}</strong></div>}<div className={styles.total}><span>Total</span><strong>KES {money(activeSale.grandTotal)}</strong></div></div>
           <h3>Payments</h3><div className={styles.paymentLines}>{activeSale.payments.map((payment, index) => <div key={index}><span><strong>{payment.method.replace(/_/g, " ")}</strong><small>{payment.reference || "No payment reference recorded"}</small></span><strong>KES {money(payment.amount)}</strong></div>)}</div>
           <p className={styles.detailNote}>This screen is read-only. Refunds, void approvals and receipt reprints are not enabled here yet.</p>
