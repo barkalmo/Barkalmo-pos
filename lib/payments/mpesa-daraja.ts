@@ -1,5 +1,4 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { Prisma } from "@/generated/prisma/client";
 
 type Environment = "SANDBOX" | "PRODUCTION";
 type TransactionType = "CustomerPayBillOnline" | "CustomerBuyGoodsOnline";
@@ -116,7 +115,7 @@ export function serializeMpesaConfiguration(configuration: {
   };
 }
 
-export function decimalToWholeKes(value: Prisma.Decimal) {
+export function decimalToWholeKes(value: { isInteger(): boolean; isPositive(): boolean; toNumber(): number }) {
   const amount = value.toNumber();
   if (!value.isInteger() || !value.isPositive() || !Number.isSafeInteger(amount)) return null;
   return amount;
