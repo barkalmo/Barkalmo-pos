@@ -8,6 +8,7 @@ type CountLine = { id: string; lotCode: string; expectedQuantity: string; counte
 type CountSession = { id: string; reference: string; status: string; warehouse: WarehouseOption; createdAt: string; lineCount: number; countedLineCount: number; varianceLineCount: number };
 
 export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint: string; warehouses: WarehouseOption[] }) {
+  const countsEndpoint = endpoint.replace(/\\/warehouses$/, "") + "/warehouse-counts";
   const [sessions, setSessions] = useState<CountSession[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [note, setNote] = useState("");
@@ -20,14 +21,14 @@ export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint
   const [notice, setNotice] = useState("");
 
   const loadSessions = useCallback(async () => {
-    const response = await fetch(`${endpoint}/warehouse-counts`, { cache: "no-store" });
+    const response = await fetch(`${countsEndpoint}`, { cache: "no-store" });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Unable to load warehouse counts");
     setSessions(data.sessions || []);
   }, [endpoint]);
 
   const loadSession = useCallback(async (id: string) => {
-    const response = await fetch(`${endpoint}/warehouse-counts/${encodeURIComponent(id)}`, { cache: "no-store" });
+    const response = await fetch(`${countsEndpoint}/${encodeURIComponent(id)}`, { cache: "no-store" });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Unable to load stocktake");
     setActiveId(id);
@@ -41,7 +42,7 @@ export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint
   async function createSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch(`${endpoint}/warehouse-counts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ warehouseId, ...(note ? { note } : {}) }) });
+      const response = await fetch(`${countsEndpoint}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ warehouseId, ...(note ? { note } : {}) }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not open stocktake");
       setNote(""); await loadSessions(); await loadSession(data.session.id);
@@ -58,7 +59,7 @@ export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint
     setBusy(true); setError(""); setNotice("");
     try {
       const payload = lines.map(line => ({ lineId: line.id, countedQuantity: line.countedQuantity ?? "", ...(line.note ? { note: line.note } : {}) }));
-      const response = await fetch(`${endpoint}/warehouse-counts/${encodeURIComponent(activeId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "count", lines: payload }) });
+      const response = await fetch(`${countsEndpoint}/${encodeURIComponent(activeId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "count", lines: payload }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not save counts");
       await loadSession(activeId); setNotice("Lot counts saved.");
@@ -69,10 +70,10 @@ export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint
   async function submitCounts() {
     setBusy(true); setError(""); setNotice("");
     try {
-      const saveResponse = await fetch(`${endpoint}/warehouse-counts/${encodeURIComponent(activeId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "count", lines: lines.map(line => ({ lineId: line.id, countedQuantity: line.countedQuantity ?? "", ...(line.note ? { note: line.note } : {}) })) }) });
+      const saveResponse = await fetch(`${countsEndpoint}/${encodeURIComponent(activeId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "count", lines: lines.map(line => ({ lineId: line.id, countedQuantity: line.countedQuantity ?? "", ...(line.note ? { note: line.note } : {}) })) }) });
       const saveData = await saveResponse.json();
       if (!saveResponse.ok) throw new Error(saveData.error || "Could not save counts");
-      const response = await fetch(`${endpoint}/warehouse-counts/${encodeURIComponent(activeId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "submit" }) });
+      const response = await fetch(`${countsEndpoint}/${encodeURIComponent(activeId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "submit" }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not submit stocktake");
       await loadSession(activeId); await loadSessions(); setNotice("Stocktake submitted for approval.");
@@ -83,7 +84,7 @@ export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint
   async function approve() {
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch(`${endpoint}/warehouse-counts/${encodeURIComponent(activeId)}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const response = await fetch(`${countsEndpoint}/${encodeURIComponent(activeId)}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not approve stocktake");
       await loadSession(activeId); await loadSessions(); setNotice("Approved. Warehouse lots and aggregate balances have been reconciled.");
