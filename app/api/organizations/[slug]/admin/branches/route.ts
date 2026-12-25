@@ -63,7 +63,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }
     const canReadAll = hasPermission(actor.permissions, "branches.read") || hasPermission(actor.permissions, "branches.manage");
     const branches = await prisma.branch.findMany({
-      where: { organizationId: actor.organization.id, ...(canReadAll ? {} : { id: { in: actor.membership.branches.map(({ branchId }) => branchId) } }) },
+      where: { organizationId: actor.organization.id, ...(canReadAll ? {} : { id: { in: actor.membership?.branches.map(({ branchId }) => branchId) ?? [] } }) },
       orderBy: [{ status: "asc" }, { name: "asc" }],
       select: { id: true, name: true, code: true, status: true, createdAt: true },
     });
