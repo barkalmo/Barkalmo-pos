@@ -10,7 +10,9 @@ export const runtime = "nodejs";
 
 function failure(error: unknown) {
   if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
+  if (error instanceof Error && error.message === "MPESA_PAYMENT_ALREADY_PENDING") return NextResponse.json({ error: "An M-Pesa prompt is already pending for this order. Wait for its callback before starting another payment." }, { status: 409 });
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return NextResponse.json({ error: "This M-Pesa request has already been submitted. Refresh the order." }, { status: 409 });
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "The order payment changed concurrently. Refresh and retry." }, { status: 409 });
   return NextResponse.json({ error: "Unable to process the M-Pesa payment request." }, { status: 500 });
 }
 
@@ -65,10 +67,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!savedConfig?.enabled) return NextResponse.json({ error: "M-Pesa is not configured for this organisation." }, { status: 409 });
     if (request.nextUrl.protocol !== "https:") return NextResponse.json({ error: "A public HTTPS application URL is required for the Daraja callback." }, { status: 503 });
 
-    const payment = await prisma.mpesaPayment.create({ data: {
-      organizationId: actor.organizationId, branchId: actor.branchId, onlineOrderId: order.id,
-      initiatedById: actor.userId, idempotencyKey, amount: order.total, phoneNumber, status: "PENDING",
-    } });
+    const payment = await prisma.$transaction(async tx => {
+      // Lock the order row so two cashiers cannot launch concurrent STK prompts.
+      await tx.$queryRaw`SELECT "id" FROM "OnlineOrder" WHERE "id" = ${order.id} AND "organizationId" = ${actor.organizationId} AND "branchId" = ${actor.branchId} FOR UPDATE`;
+      const pending = await tx.mpesaPayment.findFirst({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, onlineOrderId: order.id, status: "PENDING" },
+        select: { id: true },
+      });
+      if (pending) throw new Error("MPESA_PAYMENT_ALREADY_PENDING");
+      return tx.mpesaPayment.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, onlineOrderId: order.id,
+        initiatedById: actor.userId, idempotencyKey, amount: order.total, phoneNumber, status: "PENDING",
+      } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     try {
       const configuration = {
         businessShortCode: savedConfig.businessShortCode,
