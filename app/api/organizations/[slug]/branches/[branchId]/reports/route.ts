@@ -75,7 +75,7 @@ export async function GET(
       }),
       prisma.$queryRaw<Array<{ day: string; transactions: number; gross: string }>>(Prisma.sql`
         SELECT TO_CHAR(
-                 DATE_TRUNC('day', "createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${organization.timeZone}),
+                 DATE_TRUNC('day', "createdAt" AT TIME ZONE ${organization.timeZone}),
                  'YYYY-MM-DD'
                ) AS day,
                COUNT(*)::int AS transactions,
