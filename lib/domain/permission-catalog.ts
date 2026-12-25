@@ -6,6 +6,8 @@ export const PERMISSION_CATALOG = [
   ["employees.read", "View employee and membership records"],
   ["employees.manage", "Manage employees, memberships and assignments"],
   ["employees.invite", "Invite employees to the organisation"],
+  ["leave.read", "View branch employee leave requests"],
+  ["leave.manage", "Create, approve and reject employee leave requests"],
   ["employees.roles.assign", "Assign and remove organisation employee roles"],
   ["roles.read", "View organization roles and permissions"],
   ["roles.manage", "Manage roles and permission assignments"],

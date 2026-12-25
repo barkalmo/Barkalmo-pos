@@ -130,6 +130,13 @@ enum WarehouseMovementType {
   COUNT_VARIANCE
 }
 
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 model User {
   id            String       @id @default(cuid())
   email         String       @unique
@@ -222,6 +229,7 @@ model Organization {
   warehouses Warehouse[]
   warehouseMovements WarehouseMovement[]
   warehouseCounts WarehouseCountSession[]
+  leaveRequests LeaveRequest[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -238,6 +246,7 @@ model Membership {
   user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   roles          MembershipRole[]
   branches       MembershipBranch[]
+  leaveRequests  LeaveRequest[]
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   @@unique([organizationId, userId])
@@ -331,6 +340,7 @@ model Branch {
   cashierShifts CashierShift[]
   financeEntries FinanceEntry[]
   warehouses Warehouse[]
+  leaveRequests LeaveRequest[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -1196,4 +1206,28 @@ model FinanceEntry {
   @@index([organizationId, branchId, entryDate])
   @@index([organizationId, branchId, type, entryDate])
   @@index([createdById, createdAt])
+}
+
+
+model LeaveRequest {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  membershipId   String
+  leaveType      String @db.VarChar(40)
+  startDate      DateTime @db.Date
+  endDate        DateTime @db.Date
+  reason         String? @db.VarChar(500)
+  status         LeaveRequestStatus @default(PENDING)
+  createdById    String
+  reviewedById   String?
+  reviewedAt     DateTime?
+  reviewNote     String? @db.VarChar(500)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  membership     Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([organizationId, branchId, status, startDate])
+  @@index([organizationId, membershipId, startDate])
 }
