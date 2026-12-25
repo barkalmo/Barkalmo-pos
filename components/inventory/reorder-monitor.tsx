@@ -26,7 +26,22 @@ export function ReorderMonitor({ organizationSlug, branchId, products }: { organ
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load reorder rules"); }
     finally { setLoading(false); }
   }, [endpoint]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    fetch(endpoint, { cache: "no-store" })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load reorder rules");
+        if (active) setRules(data.rules || []);
+      })
+      .catch(caught => {
+        if (active) setError(caught instanceof Error ? caught.message : "Unable to load reorder rules");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [endpoint]);
 
   const configured = new Set(rules.map(rule => rule.productId));
   const available = products.filter(product => !configured.has(product.id));
