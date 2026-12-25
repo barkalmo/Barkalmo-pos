@@ -72,7 +72,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const prior = await tx.inventoryMovement.findFirst({ where: { organizationId: actor.organizationId, idempotencyKey: "transfer:" + idempotencyKey + ":out" } });
       if (prior) {
         if (prior.branchId !== actor.branchId || prior.productId !== productId || !prior.quantity.equals(quantity.negated())) throw new Error("Idempotency key was already used for a different transfer.");
-        return { id: prior.referenceId!, reference: prior.referenceId!, quantity: quantity.toString(), replay: true };
+        const priorTransfer = prior.referenceId ? await tx.inventoryTransfer.findUnique({ where: { id: prior.referenceId }, select: { id: true, reference: true, quantity: true, completedAt: true } }) : null;
+        if (!priorTransfer) throw new Error("Previous transfer record is missing.");
+        return { id: priorTransfer.id, reference: priorTransfer.reference, quantity: priorTransfer.quantity.toString(), completedAt: priorTransfer.completedAt.toISOString(), replay: true };
       }
       const now = new Date();
       const [balance, reservations, lots] = await Promise.all([
