@@ -13,7 +13,19 @@ async function getActor(slug: string) {
   const now = new Date();
   const membership = await prisma.membership.findFirst({
     where: { organizationId: organization.id, userId: session.user.id, status: "ACTIVE", startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-    include: { roles: { include: { role: { include: { permissions: { include: { permission: { select: { code: true } } } } } } } },
+    include: {
+      roles: {
+        include: {
+          role: {
+            include: {
+              permissions: {
+                include: { permission: { select: { code: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
   });
   if (!membership || membership.roles.some(({ role }) => role.organizationId !== organization.id)) {
     return { error: NextResponse.json({ error: "Active organisation membership required" }, { status: 403 }) };
