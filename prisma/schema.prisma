@@ -58,6 +58,26 @@ enum MpesaPaymentStatus {
   DUPLICATE
 }
 
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+  CANCELLED
+}
+
+enum SubscriptionBillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+enum SubscriptionInvoiceStatus {
+  OPEN
+  PAID
+  OVERDUE
+  VOID
+}
+
 enum LoyaltyTransactionType {
   EARN
   REDEEM
@@ -199,6 +219,7 @@ model User {
   processedOnlineOrderRefunds OnlineOrderRefund[] @relation("OnlineOrderRefundProcessor")
   cashierCashMovements CashMovement[] @relation("CashMovementActor")
   initiatedMpesaPayments MpesaPayment[]
+  recordedSubscriptionPayments SubscriptionPayment[]
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
   createdAt     DateTime     @default(now())
@@ -260,6 +281,8 @@ model Organization {
   onlineStockReservations OnlineStockReservation[]
   mpesaConfiguration MpesaConfiguration?
   mpesaPayments MpesaPayment[]
+  subscription Subscription?
+  subscriptionInvoices SubscriptionInvoice[]
   financeEntries FinanceEntry[]
   saleReturns SaleReturn[]
   warehouses Warehouse[]
@@ -1468,4 +1491,80 @@ model MpesaPayment {
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, branchId, status, createdAt])
   @@index([onlineOrderId, createdAt])
+}
+
+
+model SubscriptionPlan {
+  id             String   @id @default(cuid())
+  code           String   @unique @db.VarChar(40)
+  name           String   @db.VarChar(100)
+  description    String?
+  monthlyPrice   Decimal  @db.Decimal(18, 2)
+  annualPrice    Decimal  @db.Decimal(18, 2)
+  currencyCode   String   @default("KES") @db.VarChar(3)
+  maxBranches    Int?
+  maxUsers       Int?
+  active         Boolean  @default(true)
+  subscriptions  Subscription[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Subscription {
+  id                String   @id @default(cuid())
+  organizationId    String   @unique
+  planId            String
+  status            SubscriptionStatus @default(TRIALING)
+  billingCycle      SubscriptionBillingCycle @default(MONTHLY)
+  startedAt         DateTime @default(now())
+  currentPeriodStart DateTime
+  currentPeriodEnd  DateTime
+  trialEndsAt       DateTime?
+  cancelAtPeriodEnd Boolean  @default(false)
+  cancelledAt       DateTime?
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan              SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  invoices          SubscriptionInvoice[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@index([status, currentPeriodEnd])
+}
+
+model SubscriptionInvoice {
+  id             String   @id @default(cuid())
+  organizationId String
+  subscriptionId String
+  invoiceNumber  String   @db.VarChar(40)
+  amount         Decimal  @db.Decimal(18, 2)
+  currencyCode   String   @db.VarChar(3)
+  periodStart    DateTime
+  periodEnd      DateTime
+  dueAt          DateTime
+  status         SubscriptionInvoiceStatus @default(OPEN)
+  paidAt         DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription   Subscription @relation(fields: [organizationId, subscriptionId], references: [organizationId, id], onDelete: Cascade)
+  payments       SubscriptionPayment[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@unique([organizationId, invoiceNumber])
+  @@index([organizationId, status, dueAt])
+}
+
+model SubscriptionPayment {
+  id             String   @id @default(cuid())
+  organizationId String
+  invoiceId      String
+  recordedById  String
+  amount         Decimal  @db.Decimal(18, 2)
+  method         PaymentMethod
+  reference      String   @db.VarChar(120)
+  note           String?
+  invoice        SubscriptionInvoice @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  recordedBy     User @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  @@unique([organizationId, reference])
+  @@index([organizationId, invoiceId, createdAt])
 }
