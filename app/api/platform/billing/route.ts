@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PaymentMethod, Prisma, SubscriptionBillingCycle, SubscriptionInvoiceStatus, SubscriptionStatus } from "@/generated/prisma/client";
+import { PaymentMethod, Prisma, SubscriptionBillingCycle, SubscriptionStatus } from "@/generated/prisma/client";
 import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { PlatformAdminError, requirePlatformAdmin } from "@/lib/auth/platform-admin";
 import { prisma } from "@/lib/prisma";
