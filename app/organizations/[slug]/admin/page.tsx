@@ -72,6 +72,8 @@ export default async function OrganizationAdminPage({
     hasPermission(permissions, "branches.read") ||
     hasPermission(permissions, "branches.manage") ||
     hasPermission(permissions, "employees.manage") ||
+    hasPermission(permissions, "employees.invite") ||
+    hasPermission(permissions, "employees.roles.assign") ||
     hasPermission(permissions, "audit.read");
   if (!canAdminister) notFound();
 
@@ -163,7 +165,7 @@ export default async function OrganizationAdminPage({
           {!hasPermission(permissions, "branches.manage") ? (
             <p className="org-admin-note">Branch creation and configuration require the Branches management permission.</p>
           ) : (
-            <p className="org-admin-note">Branch overview is available here. Dedicated branch creation and configuration screens are still being implemented.</p>
+            <p className="org-admin-note">Branch creation and name updates are available in the dedicated branch administration workspace.</p>
           )}
         </section>
 
