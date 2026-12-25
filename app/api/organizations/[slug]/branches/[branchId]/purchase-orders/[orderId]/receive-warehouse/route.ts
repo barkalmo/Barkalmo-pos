@@ -116,12 +116,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "purchase_order.warehouse_receipt_completed", entityType: "PurchaseOrder", entityId: order.id, metadata: { orderNumber: order.orderNumber, warehouseId, lineCount: lines.size, status } } });
       return { orderNumber: order.orderNumber, status, warehouseId, receivedLines: lines.size, replay: false };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    return NextResponse.json({ received: true, ...result }, { status: 201 });
+    return NextResponse.json({ received: true, ...result }, { status: result.replay ? 200 : 201 });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "Stock or order changed concurrently. Refresh and retry." }, { status: 409 });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return NextResponse.json({ error: "That lot code already exists in this warehouse for this product." }, { status: 409 });
-    if (error instanceof Error && /not open|outside|exceeds|Non-inventory|already processed|concurrently|active warehouse/i.test(error.message)) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof Error && /not open|not found|outside|exceeds|Non-inventory|already processed|already used|different request|concurrently|active warehouse|lot code/i.test(error.message)) return NextResponse.json({ error: error.message }, { status: 409 });
     return NextResponse.json({ error: "Unable to receive purchase order into warehouse" }, { status: 500 });
   }
 }
