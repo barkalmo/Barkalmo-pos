@@ -5,7 +5,7 @@ import styles from "./operations.module.css";
 type Employee={membershipId:string;user:{displayName:string;email:string}};
 type Leave={id:string;membershipId:string;employee:{displayName:string;email:string};leaveType:string;startDate:string;endDate:string;status:string;reason:string|null;reviewNote:string|null};
 type Profile={id:string;membershipId:string;employee:{displayName:string;email:string};baseSalary:string;fixedAllowance:string;standardDeduction:string;currencyCode:string};
-type Run={id:string;periodStart:string;periodEnd:string;status:string;currencyCode:string;totalGross:string;totalDeductions:string;totalNet:string;paymentReference:string|null;lines:{employee:string;grossPay:string;netPay:string;deductions:string}[]};
+type Run={id:string;periodStart:string;periodEnd:string;status:string;currencyCode:string;totalGross:string;totalDeductions:string;totalNet:string;paymentReference:string|null;lines:{employee:string;grossPay:string;netPay:string;deductions:string;unpaidLeaveDays?:string;unpaidLeaveDeduction?:string}[]};
 type Account={id:string;code:string;name:string;type:string;active:boolean};
 type Device={id:string;name:string;deviceType:string;serialNumber:string|null;status:string;lastSeenAt:string|null};
 type Module="hr"|"payroll"|"accounting"|"devices";
