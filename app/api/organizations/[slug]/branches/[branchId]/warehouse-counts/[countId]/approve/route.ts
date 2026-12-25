@@ -38,10 +38,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
 
       const productIds = [...new Set(session.lines.map(l => l.productId))];
-      const varianceByProduct = new Map<string, Prisma.Decimal>();
       for (const line of session.lines) {
         const variance = line.variance!;
-        varianceByProduct.set(line.productId, (varianceByProduct.get(line.productId) ?? new Prisma.Decimal(0)).plus(variance));
         if (variance.isZero()) continue;
         const movement = await tx.warehouseMovement.create({
           data: {
