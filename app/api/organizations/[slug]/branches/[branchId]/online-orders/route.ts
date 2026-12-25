@@ -133,7 +133,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         await tx.auditEvent.create({ data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "online_order.payment_manually_verified", entityType: "OnlineOrder", entityId: current.id,
-          metadata: { paymentReference, paymentMethod, journalReference: `ONLINE-${current.id}` },
+          metadata: { paymentReference, paymentMethod: paymentMethod as PaymentMethod, journalReference: `ONLINE-${current.id}` },
         } });
       }
       if (status === "CONFIRMED" && current.status === "NEW") {
