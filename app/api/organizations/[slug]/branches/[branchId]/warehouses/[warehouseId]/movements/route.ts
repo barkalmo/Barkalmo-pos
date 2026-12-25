@@ -29,7 +29,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const quantity = new Prisma.Decimal(quantityText);
   if (!quantity.isPositive()) return NextResponse.json({ error: "Quantity must be greater than zero." }, { status: 400 });
   const expiryDate = expiryText ? new Date(expiryText + "T00:00:00.000Z") : null;
-  if (expiryText && (!/^\d{4}-\d{2}-\d{2}$/.test(expiryText) || Number.isNaN(expiryDate?.getTime()))) return NextResponse.json({ error: "Expiry date must be a valid calendar date." }, { status: 400 });
+  if (expiryText && (!/^\d{4}-\d{2}-\d{2}$/.test(expiryText) || Number.isNaN(expiryDate?.getTime()) || expiryDate?.toISOString().slice(0, 10) !== expiryText)) return NextResponse.json({ error: "Expiry date must be a valid calendar date." }, { status: 400 });
   if (unitCostText && (!/^\d{1,12}(?:\.\d{1,2})?$/.test(unitCostText))) return NextResponse.json({ error: "Unit cost must be a non-negative amount with up to two decimals." }, { status: 400 });
   const unitCost = unitCostText ? new Prisma.Decimal(unitCostText) : null;
   try {
