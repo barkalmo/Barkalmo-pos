@@ -47,11 +47,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const warehouse = await tx.warehouse.findFirst({ where: { id: warehouseId, organizationId: actor.organizationId, branchId: actor.branchId, status: "ACTIVE" }, select: { id: true } });
       if (!warehouse) throw new Error("Active warehouse not found in this branch.");
       const lots = await tx.warehouseLot.findMany({
-        where: { organizationId: actor.organizationId, warehouseId, remainingQuantity: { gte: 0 }, product: { status: "ACTIVE", trackInventory: true } },
+        where: { organizationId: actor.organizationId, warehouseId, remainingQuantity: { gte: 0 } },
         orderBy: [{ product: { name: "asc" } }, { expiryDate: { sort: "asc", nulls: "last" } }, { receivedAt: "asc" }, { id: "asc" }],
         select: { id: true, productId: true, lotCode: true, remainingQuantity: true },
       });
       if (!lots.length) throw new Error("No warehouse lots are available to count.");
+      const [balances, lotTotals] = await Promise.all([
+        tx.warehouseBalance.findMany({ where: { organizationId: actor.organizationId, warehouseId }, select: { productId: true, quantity: true } }),
+        tx.warehouseLot.groupBy({ by: ["productId"], where: { organizationId: actor.organizationId, warehouseId }, _sum: { remainingQuantity: true } }),
+      ]);
+      const totals = new Map(lotTotals.map(item => [item.productId, item._sum.remainingQuantity ?? new Prisma.Decimal(0)]));
+      for (const balance of balances) {
+        if (!balance.quantity.equals(totals.get(balance.productId) ?? new Prisma.Decimal(0))) {
+          throw new Error("Warehouse balances do not match the lot ledger. Reconcile before opening a stocktake.");
+        }
+      }
       const reference = requestedReference || `WST-${new Date().toISOString().slice(0,10).replace(/-/g,"")}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
       const created = await tx.warehouseCountSession.create({
         data: { organizationId: actor.organizationId, warehouseId, reference, note: note || null, createdById: actor.userId,
