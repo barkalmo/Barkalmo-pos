@@ -168,6 +168,12 @@ export async function POST(
         select: { id: true, receiptNo: true, subtotal: true, taxTotal: true, grandTotal: true, loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true },
       });
 
+      const persistedSaleLines = await tx.saleLine.findMany({
+        where: { saleId: created.id }, select: { id: true, productId: true },
+      });
+      const saleLineByProduct = new Map(persistedSaleLines.map(line => [line.productId, line.id]));
+      const todayUtc = new Date();
+      todayUtc.setUTCHours(0, 0, 0, 0);
       for (const line of saleLines) {
         if (!line.product.trackInventory) continue;
         const changed = await tx.inventoryBalance.updateMany({
@@ -175,13 +181,48 @@ export async function POST(
           data: { quantity: { decrement: line.quantity } },
         });
         if (changed.count !== 1) throw new Error(`Insufficient branch stock for ${line.product.name}. No sale was completed.`);
-        await tx.inventoryMovement.create({
+
+        // Allocate stock by FEFO. Expired lots are excluded; undated legacy stock is used last.
+        const lots = await tx.inventoryLot.findMany({
+          where: {
+            organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
+            remainingQuantity: { gt: 0 },
+            OR: [{ expiryDate: null }, { expiryDate: { gte: todayUtc } }],
+          },
+          orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }, { receivedAt: "asc" }, { id: "asc" }],
+          select: { id: true, remainingQuantity: true },
+        });
+        let outstanding = line.quantity;
+        const allocations: { lotId: string; quantity: Prisma.Decimal }[] = [];
+        for (const lot of lots) {
+          if (!outstanding.isPositive()) break;
+          const take = Prisma.Decimal.min(outstanding, lot.remainingQuantity);
+          const reserved = await tx.inventoryLot.updateMany({
+            where: { id: lot.id, remainingQuantity: { gte: take } },
+            data: { remainingQuantity: { decrement: take } },
+          });
+          if (reserved.count !== 1) throw new Error("Lot stock changed during checkout. Retry the sale.");
+          allocations.push({ lotId: lot.id, quantity: take });
+          outstanding = outstanding.minus(take);
+        }
+        if (outstanding.isPositive()) throw new Error(`Lot traceability stock is insufficient for ${line.product.name}; expired stock cannot be sold. No sale was completed.`);
+
+        const movement = await tx.inventoryMovement.create({
           data: {
             organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
             actorUserId: actor.userId, type: "SALE", quantity: line.quantity.negated(),
             referenceType: "SALE", referenceId: created.id,
             idempotencyKey: `SALE:${created.id}:${line.productId}`, note: `Receipt ${receiptNo}`,
           },
+          select: { id: true },
+        });
+        const saleLineId = saleLineByProduct.get(line.productId);
+        if (!saleLineId) throw new Error("Sale line could not be linked to its stock lots.");
+        await tx.inventoryLotAllocation.createMany({
+          data: allocations.map(allocation => ({
+            lotId: allocation.lotId, quantity: allocation.quantity,
+            saleLineId, inventoryMovementId: movement.id,
+          })),
         });
       }
 
