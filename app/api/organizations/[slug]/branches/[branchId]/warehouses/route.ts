@@ -20,6 +20,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       include: {
         balances: { where: { quantity: { gt: 0 } }, include: { product: { select: { id: true, name: true, sku: true, unitOfMeasure: true, quantityScale: true } } }, orderBy: { product: { name: "asc" } } },
         movements: { orderBy: { createdAt: "desc" }, take: 12, include: { product: { select: { name: true, sku: true } }, actor: { select: { displayName: true } } } },
+        lots: { where: { remainingQuantity: { gt: 0 } }, orderBy: [{ expiryDate: "asc" }, { receivedAt: "asc" }], include: { product: { select: { id: true, name: true, sku: true, unitOfMeasure: true } } } },
         _count: { select: { lots: true } },
       },
     }),
@@ -27,6 +28,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ products, warehouses: warehouses.map(w => ({
       id: w.id, code: w.code, name: w.name, status: w.status, lotCount: w._count.lots,
       balances: w.balances.map(b => ({ product: b.product, quantity: b.quantity.toString() })),
+      lots: w.lots.map(l => ({ id: l.id, lotCode: l.lotCode, sourceLotCode: l.sourceLotCode, purchaseOrderId: l.purchaseOrderId, purchaseOrderLineId: l.purchaseOrderLineId, expiryDate: l.expiryDate?.toISOString() ?? null, receivedQuantity: l.receivedQuantity.toString(), remainingQuantity: l.remainingQuantity.toString(), unitCost: l.unitCost?.toString() ?? null, receivedAt: l.receivedAt.toISOString(), product: l.product })),
       movements: w.movements.map(m => ({ id: m.id, type: m.type, quantity: m.quantity.toString(), reference: m.reference, note: m.note, createdAt: m.createdAt.toISOString(), product: m.product, actorName: m.actor.displayName })),
     })) });
   } catch (error) {
