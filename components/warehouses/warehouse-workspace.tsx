@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./warehouse-workspace.module.css";
+import { WarehousePurchaseOrderReceiving } from "./warehouse-purchase-order-receiving";
 
 type Product = { id: string; name: string; sku: string; quantityScale: number; unitOfMeasure: string };
 type Balance = { product: Product; quantity: string };
@@ -104,6 +105,7 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
     </header>
     {error && <div className={styles.error} role="alert">{error}</div>}
     {notice && <div className={styles.notice} role="status">{notice}</div>}
+    <WarehousePurchaseOrderReceiving endpoint={endpoint} warehouses={warehouses} />
     <section className={styles.metrics}>
       <article><span>Warehouses</span><strong>{loading ? "—" : warehouses.length}</strong></article>
       <article><span>Products stocked</span><strong>{loading ? "—" : totalItems}</strong><small>Selected warehouse</small></article>
