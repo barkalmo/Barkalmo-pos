@@ -168,7 +168,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
 
       <section className={styles.metrics} aria-label="Filtered sales summary">
         <article><span>TRANSACTIONS</span><strong>{loading ? "—" : totals.count.toLocaleString("en-KE")}</strong><small>Matching records</small></article>
-        <article><span>GROSS SALES</span><strong>{loading ? "—" : `KES ${money(totals.amount)}`}</strong><small>Completed transaction totals</small></article>
+        <article><span>NET SALES</span><strong>{loading ? "—" : `KES ${money(totals.amount)}`}</strong><small>After recorded returns and refunds</small></article>
         <article><span>ITEM QUANTITY</span><strong>{loading ? "—" : totals.items.toLocaleString("en-KE")}</strong><small>Across matching receipts</small></article>
       </section>
 
