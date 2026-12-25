@@ -35,6 +35,31 @@ export async function POST(request: NextRequest) {
     let created = 0;
     let alreadyExists = 0;
     let markedOverdue = 0;
+    const overdueInvoices = await prisma.subscriptionInvoice.findMany({
+      where: { status: { in: ["OPEN", "PARTIALLY_PAID"] }, dueAt: { lte: now } },
+      select: { id: true, organizationId: true, subscriptionId: true, invoiceNumber: true },
+      take: 250,
+    });
+    for (const invoice of overdueInvoices) {
+      const changed = await prisma.$transaction(async tx => {
+        const updated = await tx.subscriptionInvoice.updateMany({
+          where: { id: invoice.id, status: { in: ["OPEN", "PARTIALLY_PAID"] }, dueAt: { lte: now } },
+          data: { status: "OVERDUE" },
+        });
+        if (updated.count !== 1) return false;
+        await tx.subscription.updateMany({
+          where: { id: invoice.subscriptionId, organizationId: invoice.organizationId, status: { not: "CANCELLED" } },
+          data: { status: "PAST_DUE" },
+        });
+        await tx.auditEvent.create({ data: {
+          organizationId: invoice.organizationId, action: "platform.subscription.invoice_overdue",
+          entityType: "SubscriptionInvoice", entityId: invoice.id,
+          metadata: { invoiceNumber: invoice.invoiceNumber },
+        } });
+        return true;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      if (changed) markedOverdue += 1;
+    }
     for (const subscription of due) {
       const periodStart = subscription.currentPeriodEnd;
       const periodEnd = nextPeriodEnd(periodStart, subscription.billingCycle);
@@ -42,6 +67,14 @@ export async function POST(request: NextRequest) {
       const invoiceNumber = "BK-" + subscription.organization.slug.toUpperCase().slice(0, 12) + "-" + periodStart.toISOString().slice(0, 10).replace(/-/g, "");
       try {
         const outcome = await prisma.$transaction(async tx => {
+          const outstanding = await tx.subscriptionInvoice.findFirst({
+            where: {
+              organizationId: subscription.organizationId, subscriptionId: subscription.id,
+              status: { in: ["OPEN", "PARTIALLY_PAID", "OVERDUE"] },
+            },
+            select: { id: true },
+          });
+          if (outstanding) return { created: false, overdue: false };
           let invoice = await tx.subscriptionInvoice.findFirst({
             where: {
               organizationId: subscription.organizationId, subscriptionId: subscription.id,
