@@ -53,9 +53,9 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
   useEffect(() => {
     let cancelled = false;
-    fetch(`${base.replace(/promotions$/, "products")}?page=1`, { cache: "no-store" })
+    fetch(`${base}?page=1&includeProducts=1`, { cache: "no-store" })
       .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to load products"); return data; })
-      .then(data => { if (!cancelled) setProducts(Array.isArray(data.products) ? data.products.map((p: { id: string; name: string; sku: string }) => ({ id: p.id, name: p.name, sku: p.sku })) : []); })
+      .then(data => { if (!cancelled) setProducts(Array.isArray(data.availableProducts) ? data.availableProducts : []); })
       .catch(() => { if (!cancelled) setProducts([]); });
     return () => { cancelled = true; };
   }, [base]);
