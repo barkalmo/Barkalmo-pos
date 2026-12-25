@@ -19,7 +19,8 @@ CREATE TABLE "InventoryLot" (
   CONSTRAINT "InventoryLot_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "InventoryLot_received_positive" CHECK ("receivedQuantity" > 0),
   CONSTRAINT "InventoryLot_remaining_valid" CHECK ("remainingQuantity" >= 0 AND "remainingQuantity" <= "receivedQuantity"),
-  CONSTRAINT "InventoryLot_dates_valid" CHECK ("manufactureDate" IS NULL OR "expiryDate" IS NULL OR "manufactureDate" <= "expiryDate")
+  CONSTRAINT "InventoryLot_dates_valid" CHECK ("manufactureDate" IS NULL OR "expiryDate" IS NULL OR "manufactureDate" <= "expiryDate"),
+  CONSTRAINT "InventoryLot_code_nonempty" CHECK (length(btrim("lotCode")) > 0)
 );
 
 CREATE UNIQUE INDEX "InventoryLot_tenant_branch_product_code_key"
@@ -78,6 +79,37 @@ JOIN "Branch" b ON b."id" = ib."branchId"
 JOIN "Product" p ON p."id" = ib."productId" AND p."organizationId" = b."organizationId"
 WHERE ib."quantity" > 0;
 
+-- Prevent a lot from claiming a purchase order, order line, or supplier from another tenant.
+CREATE OR REPLACE FUNCTION barkalmo_guard_inventory_lot_origin()
+RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE order_row RECORD; line_row RECORD; supplier_org TEXT;
+BEGIN
+  IF NEW."purchaseOrderId" IS NOT NULL THEN
+    SELECT "organizationId", "branchId", "supplierId" INTO order_row FROM "PurchaseOrder" WHERE "id" = NEW."purchaseOrderId";
+    IF NOT FOUND OR order_row."organizationId" <> NEW."organizationId" OR order_row."branchId" <> NEW."branchId" THEN
+      RAISE EXCEPTION 'Lot purchase order must match its organization and branch' USING ERRCODE = '23514';
+    END IF;
+    IF NEW."supplierId" IS NOT NULL AND order_row."supplierId" <> NEW."supplierId" THEN
+      RAISE EXCEPTION 'Lot supplier must match its purchase order supplier' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  IF NEW."purchaseOrderLineId" IS NOT NULL THEN
+    SELECT "purchaseOrderId", "productId" INTO line_row FROM "PurchaseOrderLine" WHERE "id" = NEW."purchaseOrderLineId";
+    IF NOT FOUND OR line_row."purchaseOrderId" IS DISTINCT FROM NEW."purchaseOrderId" OR line_row."productId" <> NEW."productId" THEN
+      RAISE EXCEPTION 'Lot purchase order line must match its purchase order and product' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  IF NEW."supplierId" IS NOT NULL THEN
+    SELECT "organizationId" INTO supplier_org FROM "Supplier" WHERE "id" = NEW."supplierId";
+    IF NOT FOUND OR supplier_org <> NEW."organizationId" THEN
+      RAISE EXCEPTION 'Lot supplier must belong to its organization' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $;
+CREATE TRIGGER "InventoryLot_origin_guard"
+BEFORE INSERT OR UPDATE OF "organizationId", "branchId", "productId", "purchaseOrderId", "purchaseOrderLineId", "supplierId"
+ON "InventoryLot" FOR EACH ROW EXECUTE FUNCTION barkalmo_guard_inventory_lot_origin();
 -- Ensure an allocation cannot link a sale or stock movement to another product/branch's lot.
 CREATE OR REPLACE FUNCTION barkalmo_guard_inventory_lot_allocation()
 RETURNS trigger LANGUAGE plpgsql AS $$
