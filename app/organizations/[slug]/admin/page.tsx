@@ -100,7 +100,6 @@ export default async function OrganizationAdminPage({
           select: {
             id: true, action: true, entityType: true, createdAt: true,
             actor: { select: { displayName: true } },
-            branch: { select: { name: true } },
           },
         })
       : Promise.resolve([]),
@@ -115,7 +114,6 @@ export default async function OrganizationAdminPage({
         <Link className="org-admin-brand" href="/"><span className="org-admin-mark">b.</span><span>barkalmo<small>CLOUD POS</small></span></Link>
         <div className="org-admin-top-actions">
           <span className="org-admin-user">{session.user.displayName}</span>
-          <Link href="/api/auth/logout" className="org-admin-signout">Sign out</Link>
         </div>
       </header>
 
@@ -182,7 +180,7 @@ export default async function OrganizationAdminPage({
             <div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">ACCOUNTABILITY</span><h2>Recent organisation activity</h2><p>Latest recorded events available to your audit permission.</p></div></div>
             <div className="org-admin-audit">
               {recentActivity.map((event) => (
-                <article key={event.id}><span className="org-admin-audit-dot" /><div><strong>{event.action.replaceAll(".", " ")}</strong><small>{event.actor?.displayName ?? "System"} · {event.branch?.name ?? event.entityType}</small></div><time dateTime={event.createdAt.toISOString()}>{event.createdAt.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time></article>
+                <article key={event.id}><span className="org-admin-audit-dot" /><div><strong>{event.action.replaceAll(".", " ")}</strong><small>{event.actor?.displayName ?? "System"} · {event.entityType}</small></div><time dateTime={event.createdAt.toISOString()}>{event.createdAt.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time></article>
               ))}
               {recentActivity.length === 0 ? <p className="org-admin-empty">No organisation activity has been recorded yet.</p> : null}
             </div>
