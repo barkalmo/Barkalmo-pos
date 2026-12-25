@@ -25,7 +25,7 @@ function serialize(record: {
 }
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ slug: string; branchId: string; saleId: string }> },
 ) {
   const { slug, branchId, saleId } = await params;
@@ -117,7 +117,7 @@ export async function POST(
       });
 
       const previousLines = await tx.saleReturnLine.findMany({
-        where: { saleLineId: { in: [...quantities.keys()] }, saleReturn: { saleId: sale.id } },
+        where: { saleReturn: { saleId: sale.id } },
         select: { saleLineId: true, quantity: true },
       });
       const previouslyReturned = new Map<string, Prisma.Decimal>();
