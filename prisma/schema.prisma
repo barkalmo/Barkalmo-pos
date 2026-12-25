@@ -323,7 +323,6 @@ model Branch {
   cashierShifts CashierShift[]
   financeEntries FinanceEntry[]
   warehouses Warehouse[]
-  warehouseCounts WarehouseCountSession[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
