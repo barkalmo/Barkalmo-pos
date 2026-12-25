@@ -80,7 +80,7 @@ export async function GET(
         loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true,
         customer: { select: { customerCode: true, displayName: true } },
         lines: { select: {
-          quantity: true, unitPrice: true, lineTotal: true, product: { select: { name: true, sku: true } },
+          id: true, quantity: true, unitPrice: true, lineTotal: true, product: { select: { name: true, sku: true } },
           lotAllocations: { select: { quantity: true, lot: { select: { lotCode: true, expiryDate: true } } } },
         } },
         payments: { select: { method: true, amount: true, reference: true } },
