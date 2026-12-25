@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import styles from "./platform-billing.module.css";
 
 type Plan = { id: string; code: string; name: string; monthlyPrice: string; annualPrice: string; currencyCode: string; invoiceDueDays: number; active: boolean };
