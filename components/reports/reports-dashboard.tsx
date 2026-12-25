@@ -1,0 +1,211 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import styles from "./reports-dashboard.module.css";
+
+type ReportData = {
+  branch: { id: string; name: string };
+  range: { from: string; to: string };
+  sales: { transactions: number; subtotal: string; tax: string; gross: string };
+  dailySales: { day: string; transactions: number; gross: string }[];
+  paymentMix: { method: string; amount: string; transactions: number }[];
+  topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
+  finance: { income: string; expenses: string };
+};
+
+const money = (value: string | number) =>
+  Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dateLabel = (value: string) =>
+  new Date(`${value}T00:00:00.000Z`).toLocaleDateString("en-KE", { day: "numeric", month: "short" });
+
+function csvCell(value: string | number) {
+  const text = String(value);
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export function ReportsDashboard({
+  organizationSlug,
+  branchId,
+}: {
+  organizationSlug: string;
+  branchId: string;
+}) {
+  const endpoint = useMemo(
+    () => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/reports`,
+    [organizationSlug, branchId],
+  );
+  const today = new Date();
+  const [from, setFrom] = useState(
+    new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)).toISOString().slice(0, 10),
+  );
+  const [to, setTo] = useState(today.toISOString().slice(0, 10));
+  const [data, setData] = useState<ReportData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true);
+    else setLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ from, to });
+      const response = await fetch(`${endpoint}?${params.toString()}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to load reports for this branch.");
+      setData(result as ReportData);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load reports.");
+      if (!quiet) setData(null);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [endpoint, from, to]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) return load();
+      return undefined;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
+
+  const maxDailyGross = Math.max(1, ...((data?.dailySales ?? []).map((item) => Number(item.gross))));
+  const financeNet = Number(data?.finance.income ?? 0) - Number(data?.finance.expenses ?? 0);
+
+  function exportCsv() {
+    if (!data) return;
+    const rows: (string | number)[][] = [
+      ["Barkalmo Cloud POS — Branch report"],
+      ["Branch", data.branch.name],
+      ["From", data.range.from],
+      ["To", data.range.to],
+      [],
+      ["Sales summary"],
+      ["Transactions", data.sales.transactions],
+      ["Subtotal", data.sales.subtotal],
+      ["Tax", data.sales.tax],
+      ["Gross sales", data.sales.gross],
+      [],
+      ["Daily sales"],
+      ["Date", "Transactions", "Gross sales"],
+      ...data.dailySales.map((item) => [item.day, item.transactions, item.gross]),
+      [],
+      ["Payment mix"],
+      ["Method", "Transactions", "Amount"],
+      ...data.paymentMix.map((item) => [item.method, item.transactions, item.amount]),
+      [],
+      ["Top products"],
+      ["Product", "SKU", "Quantity", "Revenue"],
+      ...data.topProducts.map((item) => [item.name, item.sku, item.quantity, item.revenue]),
+      [],
+      ["Finance ledger (active entries)"],
+      ["Income", data.finance.income],
+      ["Expenses", data.finance.expenses],
+    ];
+    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `barkalmo-branch-report-${from}-to-${to}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <main className={styles.page}>
+      <header className={styles.header}>
+        <div>
+          <div className={styles.breadcrumbs}>
+            <Link href="/">Workspace</Link><span>/</span><span>Management</span><span>/</span><strong>Reports</strong>
+          </div>
+          <p className={styles.eyebrow}>BRANCH PERFORMANCE</p>
+          <h1>Reports</h1>
+          <p className={styles.subtitle}>
+            Sales activity, payment mix, best-selling products and finance ledger totals for {data?.branch.name ?? "this branch"}.
+          </p>
+        </div>
+        <div className={styles.actions}>
+          <button className={styles.secondary} onClick={() => void load(true)} disabled={refreshing || loading}>
+            {refreshing ? "Refreshing…" : "↻ Refresh"}
+          </button>
+          <button className={styles.primary} onClick={exportCsv} disabled={!data || loading}>Export CSV ↓</button>
+        </div>
+      </header>
+
+      <section className={styles.filters} aria-label="Report date range">
+        <label>From<input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></label>
+        <label>To<input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} /></label>
+        <span>Maximum range: 366 days</span>
+      </section>
+
+      {error && <div className={styles.error} role="alert"><strong>Reports could not be loaded.</strong><span>{error}</span><button onClick={() => void load()}>Try again</button></div>}
+
+      <section className={styles.metrics} aria-label="Sales summary">
+        <article><span>COMPLETED TRANSACTIONS</span><strong>{loading ? "—" : (data?.sales.transactions ?? 0).toLocaleString("en-KE")}</strong><small>Within selected dates</small></article>
+        <article><span>GROSS SALES</span><strong>{loading ? "—" : `KES ${money(data?.sales.gross ?? "0")}`}</strong><small>Completed receipts</small></article>
+        <article><span>FINANCE INCOME</span><strong>{loading ? "—" : `KES ${money(data?.finance.income ?? "0")}`}</strong><small>Active ledger entries</small></article>
+        <article><span>FINANCE EXPENSES</span><strong>{loading ? "—" : `KES ${money(data?.finance.expenses ?? "0")}`}</strong><small>Active ledger entries</small></article>
+      </section>
+
+      <div className={styles.grid}>
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}><div><p className={styles.eyebrow}>SALES TREND</p><h2>Daily gross sales</h2></div></div>
+          {loading ? <p className={styles.empty}>Loading report data…</p> : !data?.dailySales.length ? <p className={styles.empty}>No completed sales in this date range.</p> : (
+            <div className={styles.chart} role="img" aria-label="Daily gross sales bar chart">
+              {data.dailySales.map((item) => (
+                <div className={styles.barColumn} key={item.day}>
+                  <strong>KES {money(item.gross)}</strong>
+                  <div className={styles.barTrack}><span style={{ height: `${Math.max(3, Number(item.gross) / maxDailyGross * 100)}%` }} /></div>
+                  <small>{dateLabel(item.day)}</small>
+                  <small>{item.transactions} tx</small>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}><div><p className={styles.eyebrow}>TENDER BREAKDOWN</p><h2>Payment mix</h2></div></div>
+          {loading ? <p className={styles.empty}>Loading payment totals…</p> : !data?.paymentMix.length ? <p className={styles.empty}>No payment records in this date range.</p> : (
+            <div className={styles.list}>
+              {data.paymentMix.map((item) => (
+                <div className={styles.listRow} key={item.method}>
+                  <span><strong>{item.method.replace(/_/g, " ")}</strong><small>{item.transactions} transactions</small></span>
+                  <strong>KES {money(item.amount)}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}><div><p className={styles.eyebrow}>PRODUCT PERFORMANCE</p><h2>Top 10 products</h2></div></div>
+          {loading ? <p className={styles.empty}>Loading product totals…</p> : !data?.topProducts.length ? <p className={styles.empty}>No product sales in this date range.</p> : (
+            <div className={styles.tableWrap}><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>QTY</th><th className={styles.amount}>REVENUE</th></tr></thead><tbody>
+              {data.topProducts.map((item) => <tr key={item.productId}><td><strong>{item.name}</strong></td><td>{item.sku}</td><td>{Number(item.quantity).toLocaleString("en-KE")}</td><td className={styles.amount}>KES {money(item.revenue)}</td></tr>)}
+            </tbody></table></div>
+          )}
+        </section>
+
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}><div><p className={styles.eyebrow}>FINANCE LEDGER</p><h2>Income and expenses</h2></div></div>
+          {loading ? <p className={styles.empty}>Loading finance totals…</p> : (
+            <div className={styles.financeSummary}>
+              <div><span>Income</span><strong>KES {money(data?.finance.income ?? "0")}</strong></div>
+              <div><span>Expenses</span><strong>KES {money(data?.finance.expenses ?? "0")}</strong></div>
+              <div className={styles.net}><span>Net ledger movement</span><strong>KES {money(financeNet)}</strong></div>
+              <small>Voided entries are excluded. Ledger totals are shown separately from sales and are not added to gross sales.</small>
+            </div>
+          )}
+        </section>
+      </div>
+      <p className={styles.note}>All figures are limited to the selected organization and branch. Sales include completed receipts only; finance totals include active income and expense entries.</p>
+    </main>
+  );
+}
