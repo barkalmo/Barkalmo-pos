@@ -163,6 +163,8 @@ export default async function OrganizationAdminPage({
           )}
         </section>
 
+        {hasPermission(permissions, "organization.read") || hasPermission(permissions, "organization.manage") ? <section className="org-admin-section"><div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">CONFIGURATION</span><h2>Organisation profile</h2><p>Manage the organisation name and workspace identity.</p></div><Link className="org-admin-manage-link" href={`/organizations/${slug}/admin/settings`}>Open settings ↗</Link></div></section> : null}
+
         <section className="org-admin-section">
           <div className="org-admin-section-heading">
             <div><span className="org-admin-eyebrow">YOUR ACCESS</span><h2>Operational workspaces</h2><p>Only services allowed by your organisation role are shown.</p></div>
