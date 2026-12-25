@@ -70,7 +70,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (message.includes("Permission denied") || message.includes("access denied") || message.includes("membership")) return NextResponse.json({ error: message }, { status: 403 });
       if (message.includes("not found")) return NextResponse.json({ error: message }, { status: 404 });
       if (message.includes("Quantity") || message.includes("quantity") || message.includes("Unit cost") || message.includes("idempotency key") || message.includes("cannot be zero") || message.includes("must be positive")) return NextResponse.json({ error: message }, { status: 400 });
-      if (message.includes("negative") || message.includes("already used") || (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2034" || error.code === "P2002"))) {
+      if (message.includes("negative") || message.includes("already used") || message.includes("Lot quantities") || message.includes("Lot stock changed") || (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2034" || error.code === "P2002"))) {
         return NextResponse.json({ error: "Inventory changed concurrently or the idempotency key conflicts. Retry with the same key." }, { status: 409 });
       }
     }
