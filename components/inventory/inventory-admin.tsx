@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./inventory-admin.module.css";
 import { ReorderMonitor } from "./reorder-monitor";
+import { LotExpiryMonitor } from "./lot-expiry-monitor";
 
 type StockProduct = { id: string; name: string; sku: string; unitOfMeasure: string; quantityScale: number; quantity: string };
 type Movement = { id: string; type: string; quantity: string; unitCost: string | null; note: string | null; createdAt: string; product: { id: string; name: string; sku: string; unitOfMeasure: string }; actorName: string };
@@ -79,6 +80,7 @@ export function InventoryAdmin({ organizationSlug, branchId }: { organizationSlu
       <article><span>Recent movements</span><strong>{loading ? "—" : movements.length}</strong><small>Latest 30 recorded movements</small></article>
     </section>
     <ReorderMonitor organizationSlug={organizationSlug} branchId={branchId} products={products} />
+    <LotExpiryMonitor organizationSlug={organizationSlug} branchId={branchId} />
     {formOpen && <section className={styles.formPanel}><div className={styles.formHeading}><div><span className={styles.eyebrow}>CONTROLLED STOCK ENTRY</span><h2>Record inventory movement</h2></div></div>
       <form onSubmit={submitMovement} className={styles.form}><div className={styles.fields}>
         <label>Product *<select required value={productId} onChange={e => setProductId(e.target.value)}>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
