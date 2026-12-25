@@ -42,6 +42,7 @@ export async function getCurrentSession() {
     select: {
       id: true,
       expiresAt: true,
+      lastSeenAt: true,
       user: {
         select: {
           id: true,
@@ -53,7 +54,21 @@ export async function getCurrentSession() {
     },
   });
 
-  return session ?? null;
+  if (!session) return null;
+
+  const now = new Date();
+  if (!session.lastSeenAt || now.getTime() - session.lastSeenAt.getTime() >= 5 * 60 * 1000) {
+    try {
+      await prisma.authSession.updateMany({
+        where: { id: session.id, revokedAt: null, expiresAt: { gt: now } },
+        data: { lastSeenAt: now },
+      });
+    } catch {
+      // Activity telemetry must not prevent an otherwise valid session from authenticating.
+    }
+  }
+
+  return session;
 }
 
 export async function revokeCurrentSession() {
