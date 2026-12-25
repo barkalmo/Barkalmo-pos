@@ -97,9 +97,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             select: { trackInventory: true },
           });
           if (!product || !product.trackInventory) continue;
-          const balance = await tx.inventoryBalance.findUnique({
-            where: { branchId_productId: { branchId: actor.branchId, productId: line.productId } },
-            select: { quantity: true },
+          const todayUtc = new Date();
+          todayUtc.setUTCHours(0, 0, 0, 0);
+          const lotBalance = await tx.inventoryLot.aggregate({
+            where: {
+              organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
+              remainingQuantity: { gt: 0 }, OR: [{ expiryDate: null }, { expiryDate: { gte: todayUtc } }],
+            },
+            _sum: { remainingQuantity: true },
           });
           const active = await tx.onlineStockReservation.aggregate({
             where: { organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId, status: "ACTIVE",
@@ -107,7 +112,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             _sum: { quantity: true },
           });
           const reserved = active._sum.quantity ?? new Prisma.Decimal(0);
-          if (!balance || balance.quantity.sub(reserved).lt(line.quantity)) throw new Error("ONLINE_ORDER_STOCK_UNAVAILABLE");
+          const availableLots = (lotBalance._sum.remainingQuantity ?? new Prisma.Decimal(0)).minus(reserved);
+          if (availableLots.lt(line.quantity)) throw new Error("ONLINE_ORDER_STOCK_UNAVAILABLE");
           await tx.onlineStockReservation.create({ data: {
             organizationId: actor.organizationId, orderId: current.id, branchId: actor.branchId,
             productId: line.productId, quantity: line.quantity,
