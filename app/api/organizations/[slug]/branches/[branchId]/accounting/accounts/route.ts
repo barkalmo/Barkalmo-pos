@@ -11,6 +11,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "accounting.read") && !hasPermission(actor.permissions, "accounting.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const defaults = [
+      ["1000","Cash at bank","ASSET"],["1100","Accounts receivable","ASSET"],["2000","Accounts payable","LIABILITY"],
+      ["2200","Payroll deductions payable","LIABILITY"],["3000","Owner equity","EQUITY"],["4000","Sales revenue","INCOME"],
+      ["5000","Cost of goods sold","EXPENSE"],["6000","Salaries and wages","EXPENSE"],
+    ] as const;
+    await Promise.all(defaults.map(([code,name,type])=>prisma.account.upsert({
+      where: { organizationId_code: { organizationId: actor.organizationId, code } },
+      create: { organizationId: actor.organizationId, code, name, type },
+      update: {},
+    })));
     const accounts = await prisma.account.findMany({ where: { organizationId: actor.organizationId }, orderBy: { code: "asc" } });
     return NextResponse.json({ accounts, canManage: hasPermission(actor.permissions, "accounting.manage") });
   } catch (error) {
