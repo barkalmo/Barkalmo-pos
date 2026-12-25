@@ -15,7 +15,6 @@ export function OrganizationSettings({ organizationSlug }: { organizationSlug: s
   const endpoint = `/api/organizations/${encodeURIComponent(organizationSlug)}/admin/settings`;
 
   const load = useCallback(async () => {
-    setError("");
     try {
       const response = await fetch(endpoint, { cache: "no-store" });
       const data = await response.json();
