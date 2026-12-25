@@ -76,6 +76,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
           <p className={styles.subtitle}>Review completed transactions, receipts, customers and payment records for this branch.</p>
         </div>
         <div className={styles.actions}>
+          <Link className={styles.secondary} href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/reports`}>Branch reports ↗</Link>
           <Link className={styles.primary} href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/checkout`}>Open checkout <span>↗</span></Link>
           <button className={styles.secondary} onClick={() => void load(true)} disabled={refreshing}>{refreshing ? "Refreshing…" : "↻ Refresh"}</button>
         </div>
