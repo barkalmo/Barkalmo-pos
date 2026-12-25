@@ -65,7 +65,14 @@ export function ReportsDashboard({
   }, [endpoint, from, to]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) return load();
+      return undefined;
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   const maxDailyGross = Math.max(1, ...((data?.dailySales ?? []).map((item) => Number(item.gross))));
