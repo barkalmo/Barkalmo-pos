@@ -170,6 +170,7 @@ model Organization {
   auditEvents        AuditEvent[]
   inventoryMovements InventoryMovement[]
   inventoryReorderRules InventoryReorderRule[]
+  inventoryLots InventoryLot[]
   suppliers           Supplier[]
   purchaseOrders      PurchaseOrder[]
   customers Customer[]
@@ -271,6 +272,7 @@ model Branch {
   status             RecordStatus        @default(ACTIVE)
   organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inventory          InventoryBalance[]
+  inventoryLots      InventoryLot[]
   reorderRules       InventoryReorderRule[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
@@ -301,6 +303,7 @@ model Product {
   organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   codes           ProductBarcode[]
   inventory       InventoryBalance[]
+  inventoryLots    InventoryLot[]
   reorderRules    InventoryReorderRule[]
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
@@ -381,6 +384,52 @@ model InventoryMovement {
   @@index([organizationId, branchId, createdAt])
   @@index([organizationId, productId, createdAt])
   @@index([referenceType, referenceId])
+  lotAllocations InventoryLotAllocation[]
+}
+
+
+model InventoryLot {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  branchId            String
+  productId           String
+  purchaseOrderId     String?
+  purchaseOrderLineId String?
+  supplierId          String?
+  lotCode             String
+  manufactureDate     DateTime?
+  expiryDate          DateTime?
+  receivedQuantity    Decimal  @db.Decimal(18, 3)
+  remainingQuantity   Decimal  @db.Decimal(18, 3)
+  unitCost            Decimal? @db.Decimal(18, 2)
+  receivedAt          DateTime @default(now())
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch              Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  product             Product @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  purchaseOrder       PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  purchaseOrderLine   PurchaseOrderLine? @relation(fields: [purchaseOrderLineId], references: [id], onDelete: SetNull)
+  supplier            Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  allocations         InventoryLotAllocation[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  @@unique([organizationId, branchId, productId, lotCode])
+  @@index([organizationId, branchId, expiryDate, remainingQuantity])
+  @@index([purchaseOrderId, purchaseOrderLineId])
+}
+
+model InventoryLotAllocation {
+  id                  String @id @default(cuid())
+  lotId               String
+  saleLineId          String?
+  inventoryMovementId String?
+  quantity            Decimal @db.Decimal(18, 3)
+  lot                 InventoryLot @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  saleLine            SaleLine? @relation(fields: [saleLineId], references: [id], onDelete: Restrict)
+  inventoryMovement  InventoryMovement? @relation(fields: [inventoryMovementId], references: [id], onDelete: Restrict)
+  createdAt           DateTime @default(now())
+  @@index([lotId, createdAt])
+  @@index([saleLineId])
+  @@index([inventoryMovementId])
 }
 
 model AuditEvent {
@@ -480,6 +529,7 @@ model SaleLine {
   lineTotal Decimal  @db.Decimal(18, 2)
   sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id])
+  lotAllocations InventoryLotAllocation[]
   @@index([saleId])
 }
 
@@ -736,6 +786,7 @@ model Supplier {
   status         RecordStatus @default(ACTIVE)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   purchaseOrders PurchaseOrder[]
+  inventoryLots InventoryLot[]
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   @@unique([organizationId, id])
@@ -757,6 +808,7 @@ model PurchaseOrder {
   branch         Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
   supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   lines          PurchaseOrderLine[]
+  inventoryLots  InventoryLot[]
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   @@unique([branchId, orderNumber])
@@ -774,6 +826,7 @@ model PurchaseOrderLine {
   unitCost         Decimal @db.Decimal(18, 2)
   purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   product          Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  inventoryLots    InventoryLot[]
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   @@unique([purchaseOrderId, productId])

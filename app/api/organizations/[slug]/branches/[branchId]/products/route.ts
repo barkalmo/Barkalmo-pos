@@ -36,6 +36,9 @@ export async function GET(
     if (!hasPermission(actor.permissions, "products.read")) {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
+    const now = new Date();
+    const today = new Date(now);
+    today.setUTCHours(0, 0, 0, 0);
     const products = await prisma.product.findMany({
       where: { organizationId: actor.organizationId, status: { not: "ARCHIVED" } },
       orderBy: [{ name: "asc" }, { sku: "asc" }],
@@ -44,6 +47,14 @@ export async function GET(
         unitOfMeasure: true, quantityScale: true, trackInventory: true, status: true,
         codes: { select: { id: true, value: true, type: true }, orderBy: { value: "asc" } },
         inventory: { where: { branchId: actor.branchId }, select: { quantity: true } },
+        inventoryLots: {
+          where: { branchId: actor.branchId, remainingQuantity: { gt: 0 }, OR: [{ expiryDate: null }, { expiryDate: { gte: today } }] },
+          select: { remainingQuantity: true },
+        },
+        onlineStockReservations: {
+          where: { organizationId: actor.organizationId, branchId: actor.branchId, status: "ACTIVE", OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+          select: { quantity: true },
+        },
       },
     });
     return NextResponse.json({
@@ -51,8 +62,15 @@ export async function GET(
       products: products.map((product) => ({
         ...product,
         unitPrice: product.unitPrice.toString(),
-        branchStock: product.inventory[0]?.quantity.toString() ?? "0",
+        branchStock: product.trackInventory
+          ? Prisma.Decimal.max(new Prisma.Decimal(0),
+              product.inventoryLots.reduce((sum, lot) => sum.plus(lot.remainingQuantity), new Prisma.Decimal(0))
+                .minus(product.onlineStockReservations.reduce((sum, reservation) => sum.plus(reservation.quantity), new Prisma.Decimal(0)))
+            ).toString()
+          : "0",
         inventory: undefined,
+        inventoryLots: undefined,
+        onlineStockReservations: undefined,
       })),
     });
   } catch (error) {

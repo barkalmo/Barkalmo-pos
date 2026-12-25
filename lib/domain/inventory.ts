@@ -168,6 +168,43 @@ export async function recordManualInventoryMovement(
       },
     });
 
+    if (signedQuantity.isPositive()) {
+      const lot = await tx.inventoryLot.create({
+        data: {
+          organizationId: actor.organizationId, branchId: actor.branchId, productId: input.productId,
+          lotCode: "MANUAL-" + movement.id, receivedQuantity: signedQuantity,
+          remainingQuantity: signedQuantity, unitCost,
+        },
+        select: { id: true },
+      });
+      await tx.inventoryLotAllocation.create({
+        data: { lotId: lot.id, inventoryMovementId: movement.id, quantity: signedQuantity },
+      });
+    } else {
+      let outstanding = signedQuantity.abs();
+      const lots = await tx.inventoryLot.findMany({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, productId: input.productId, remainingQuantity: { gt: 0 } },
+        orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }, { receivedAt: "asc" }, { id: "asc" }],
+        select: { id: true, remainingQuantity: true },
+      });
+      const allocations: { lotId: string; quantity: Prisma.Decimal }[] = [];
+      for (const lot of lots) {
+        if (!outstanding.isPositive()) break;
+        const take = Prisma.Decimal.min(outstanding, lot.remainingQuantity);
+        const changed = await tx.inventoryLot.updateMany({
+          where: { id: lot.id, remainingQuantity: { gte: take } },
+          data: { remainingQuantity: { decrement: take } },
+        });
+        if (changed.count !== 1) throw new Error("Lot stock changed during inventory adjustment; retry.");
+        allocations.push({ lotId: lot.id, quantity: take });
+        outstanding = outstanding.minus(take);
+      }
+      if (outstanding.isPositive()) throw new Error("Lot quantities do not reconcile with the branch stock balance.");
+      await tx.inventoryLotAllocation.createMany({
+        data: allocations.map(item => ({ lotId: item.lotId, quantity: item.quantity, inventoryMovementId: movement.id })),
+      });
+    }
+
     await tx.inventoryBalance.upsert({
       where: {
         branchId_productId: {

@@ -29,13 +29,13 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       prisma.inventoryMovement.findMany({
         where: { organizationId: actor.organizationId, branchId: actor.branchId },
         orderBy: { createdAt: "desc" }, take: 30,
-        select: { id: true, type: true, quantity: true, unitCost: true, note: true, createdAt: true, product: { select: { id: true, name: true, sku: true, unitOfMeasure: true } }, actor: { select: { displayName: true } } },
+        select: { id: true, type: true, quantity: true, unitCost: true, note: true, createdAt: true, product: { select: { id: true, name: true, sku: true, unitOfMeasure: true } }, lotAllocations: { select: { quantity: true, lot: { select: { lotCode: true, expiryDate: true } } } }, actor: { select: { displayName: true } } },
       }),
     ]);
     return NextResponse.json({
       branchId: actor.branchId,
       products: products.map(p => ({ id: p.id, name: p.name, sku: p.sku, unitOfMeasure: p.unitOfMeasure, quantityScale: p.quantityScale, quantity: p.inventory[0]?.quantity.toString() ?? "0" })),
-      movements: movements.map(m => ({ id: m.id, type: m.type, quantity: m.quantity.toString(), unitCost: m.unitCost?.toString() ?? null, note: m.note, createdAt: m.createdAt.toISOString(), product: m.product, actorName: m.actor?.displayName ?? "System" })),
+      movements: movements.map(m => ({ id: m.id, type: m.type, quantity: m.quantity.toString(), unitCost: m.unitCost?.toString() ?? null, note: m.note, createdAt: m.createdAt.toISOString(), product: m.product, lotAllocations: m.lotAllocations.map(allocation => ({ quantity: allocation.quantity.toString(), lotCode: allocation.lot.lotCode, expiryDate: allocation.lot.expiryDate?.toISOString() ?? null })), actorName: m.actor?.displayName ?? "System" })),
     });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (message.includes("Permission denied") || message.includes("access denied") || message.includes("membership")) return NextResponse.json({ error: message }, { status: 403 });
       if (message.includes("not found")) return NextResponse.json({ error: message }, { status: 404 });
       if (message.includes("Quantity") || message.includes("quantity") || message.includes("Unit cost") || message.includes("idempotency key") || message.includes("cannot be zero") || message.includes("must be positive")) return NextResponse.json({ error: message }, { status: 400 });
-      if (message.includes("negative") || message.includes("already used") || (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2034" || error.code === "P2002"))) {
+      if (message.includes("negative") || message.includes("already used") || message.includes("Lot quantities") || message.includes("Lot stock changed") || (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2034" || error.code === "P2002"))) {
         return NextResponse.json({ error: "Inventory changed concurrently or the idempotency key conflicts. Retry with the same key." }, { status: 409 });
       }
     }

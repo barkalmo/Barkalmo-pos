@@ -2,8 +2,10 @@ name: Barkalmo CI
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/lot-expiry-tracking, feature/warehouse-transfers-stocktaking]
   pull_request:
-    branches: [main, 'feature/branch-reorder-monitoring']
+    branches: [main, feature/lot-expiry-tracking, 'feature/branch-reorder-monitoring']
 
 concurrency:
   group: barkalmo-ci-${{ github.event.pull_request.number || github.ref }}

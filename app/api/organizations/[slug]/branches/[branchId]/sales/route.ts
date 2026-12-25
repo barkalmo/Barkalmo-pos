@@ -37,7 +37,10 @@ export async function GET(
         id: true, receiptNo: true, status: true, subtotal: true, taxTotal: true, grandTotal: true,
         loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true,
         customer: { select: { customerCode: true, displayName: true } },
-        lines: { select: { quantity: true, unitPrice: true, lineTotal: true, product: { select: { name: true, sku: true } } } },
+        lines: { select: {
+          quantity: true, unitPrice: true, lineTotal: true, product: { select: { name: true, sku: true } },
+          lotAllocations: { select: { quantity: true, lot: { select: { lotCode: true, expiryDate: true } } } },
+        } },
         payments: { select: { method: true, amount: true, reference: true } },
       },
     });
@@ -45,7 +48,13 @@ export async function GET(
       ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
       grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(), promotionDiscount: sale.promotionDiscount.toString(),
       createdAt: sale.createdAt.toISOString(),
-      lines: sale.lines.map((line) => ({ ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString() })),
+      lines: sale.lines.map((line) => ({
+        ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString(),
+        lotAllocations: line.lotAllocations.map(allocation => ({
+          quantity: allocation.quantity.toString(), lotCode: allocation.lot.lotCode,
+          expiryDate: allocation.lot.expiryDate?.toISOString() ?? null,
+        })),
+      })),
       payments: sale.payments.map((payment) => ({ ...payment, amount: payment.amount.toString() })),
     })) });
   } catch (error) { return errorResponse(error, "Unable to load sales history"); }
@@ -168,20 +177,70 @@ export async function POST(
         select: { id: true, receiptNo: true, subtotal: true, taxTotal: true, grandTotal: true, loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true },
       });
 
+      const persistedSaleLines = await tx.saleLine.findMany({
+        where: { saleId: created.id }, select: { id: true, productId: true },
+      });
+      const saleLineByProduct = new Map(persistedSaleLines.map(line => [line.productId, line.id]));
+      const todayUtc = new Date();
+      todayUtc.setUTCHours(0, 0, 0, 0);
       for (const line of saleLines) {
         if (!line.product.trackInventory) continue;
+        const activeReservations = await tx.onlineStockReservation.aggregate({
+          where: {
+            organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
+            status: "ACTIVE", OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+          },
+          _sum: { quantity: true },
+        });
+        const reservedQuantity = activeReservations._sum.quantity ?? new Prisma.Decimal(0);
+        const requiredBalance = line.quantity.plus(reservedQuantity);
         const changed = await tx.inventoryBalance.updateMany({
-          where: { branchId: actor.branchId, productId: line.productId, quantity: { gte: line.quantity } },
+          where: { branchId: actor.branchId, productId: line.productId, quantity: { gte: requiredBalance } },
           data: { quantity: { decrement: line.quantity } },
         });
         if (changed.count !== 1) throw new Error(`Insufficient branch stock for ${line.product.name}. No sale was completed.`);
-        await tx.inventoryMovement.create({
+
+        // Allocate stock by FEFO. Expired lots are excluded; undated legacy stock is used last.
+        const lots = await tx.inventoryLot.findMany({
+          where: {
+            organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
+            remainingQuantity: { gt: 0 },
+            OR: [{ expiryDate: null }, { expiryDate: { gte: todayUtc } }],
+          },
+          orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }, { receivedAt: "asc" }, { id: "asc" }],
+          select: { id: true, remainingQuantity: true },
+        });
+        let outstanding = line.quantity;
+        const allocations: { lotId: string; quantity: Prisma.Decimal }[] = [];
+        for (const lot of lots) {
+          if (!outstanding.isPositive()) break;
+          const take = Prisma.Decimal.min(outstanding, lot.remainingQuantity);
+          const reserved = await tx.inventoryLot.updateMany({
+            where: { id: lot.id, remainingQuantity: { gte: take } },
+            data: { remainingQuantity: { decrement: take } },
+          });
+          if (reserved.count !== 1) throw new Error("Lot stock changed during checkout. Retry the sale.");
+          allocations.push({ lotId: lot.id, quantity: take });
+          outstanding = outstanding.minus(take);
+        }
+        if (outstanding.isPositive()) throw new Error(`Lot traceability stock is insufficient for ${line.product.name}; expired stock cannot be sold. No sale was completed.`);
+
+        const movement = await tx.inventoryMovement.create({
           data: {
             organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
             actorUserId: actor.userId, type: "SALE", quantity: line.quantity.negated(),
             referenceType: "SALE", referenceId: created.id,
             idempotencyKey: `SALE:${created.id}:${line.productId}`, note: `Receipt ${receiptNo}`,
           },
+          select: { id: true },
+        });
+        const saleLineId = saleLineByProduct.get(line.productId);
+        if (!saleLineId) throw new Error("Sale line could not be linked to its stock lots.");
+        await tx.inventoryLotAllocation.createMany({
+          data: allocations.map(allocation => ({
+            lotId: allocation.lotId, quantity: allocation.quantity,
+            saleLineId, inventoryMovementId: movement.id,
+          })),
         });
       }
 
@@ -259,7 +318,7 @@ export async function POST(
       LOYALTY_DISCOUNT_EXCEEDS_SALE: "The points discount must be less than the sale subtotal.",
     };
     if (error instanceof Error && loyaltyErrors[error.message]) return NextResponse.json({ error: loyaltyErrors[error.message] }, { status: 409 });
-    if (error instanceof Error && (error.message.includes("Insufficient") || error.message.includes("unavailable") ||
+    if (error instanceof Error && (error.message.includes("Insufficient") || error.message.includes("insufficient") || error.message.includes("unavailable") || error.message.includes("Lot stock changed") ||
       error.message.includes("precision") || error.message.includes("greater than zero"))) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
