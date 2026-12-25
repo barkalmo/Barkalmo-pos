@@ -73,6 +73,7 @@ enum SubscriptionBillingCycle {
 
 enum SubscriptionInvoiceStatus {
   OPEN
+  PARTIALLY_PAID
   PAID
   OVERDUE
   VOID
