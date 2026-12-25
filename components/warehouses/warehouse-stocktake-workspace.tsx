@@ -8,7 +8,7 @@ type CountLine = { id: string; lotCode: string; expectedQuantity: string; counte
 type CountSession = { id: string; reference: string; status: string; warehouse: WarehouseOption; createdAt: string; lineCount: number; countedLineCount: number; varianceLineCount: number };
 
 export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint: string; warehouses: WarehouseOption[] }) {
-  const countsEndpoint = endpoint.replace(/\\/warehouses$/, "") + "/warehouse-counts";
+  const countsEndpoint = endpoint.slice(0, -"/warehouses".length) + "/warehouse-counts";
   const [sessions, setSessions] = useState<CountSession[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [note, setNote] = useState("");
