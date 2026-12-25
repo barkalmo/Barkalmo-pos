@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  if (!originIsAllowed(request)) {
+  if (!isSameRequestOrigin(request)) {
     return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   }
 
