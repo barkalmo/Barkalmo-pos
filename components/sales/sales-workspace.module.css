@@ -26,3 +26,14 @@
 .returnHistory article small{color:#89978e;font-size:8px}
 .returnHistory article>strong{color:#315e43;font-size:10px;white-space:nowrap}
 @media(max-width:520px){.returnForm{grid-template-columns:1fr}.returnForm .returnWide{grid-column:auto}.returnForm .returnWide input{width:60%}}
+
+
+.detailActions{display:flex;align-items:center;gap:8px}
+.printReceipt{padding:8px 11px;border:1px solid #dce8df;border-radius:8px;background:#f7faf7;color:#326247;font-size:9px;font-weight:800;cursor:pointer}
+@media print{
+  body *{visibility:hidden!important}
+  .detail,.detail *{visibility:visible!important}
+  .detail{position:absolute!important;inset:0!important;width:100%!important;max-height:none!important;overflow:visible!important;border:0!important;box-shadow:none!important;border-radius:0!important}
+  .overlay{position:static!important;inset:auto!important;padding:0!important;background:white!important}
+  .returnPanel,.close,.printReceipt{display:none!important}
+}
