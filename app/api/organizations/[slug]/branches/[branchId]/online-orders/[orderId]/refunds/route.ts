@@ -87,7 +87,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const nextStatus = amount.equals(remaining) ? "REFUNDED" : "PARTIALLY_REFUNDED";
       const changed = await tx.onlineOrder.updateMany({
         where: { id: order.id, organizationId: actor.organizationId, branchId: actor.branchId, paymentStatus: order.paymentStatus },
-        data: { paymentStatus: nextStatus, journalReference: `ONLINE-REFUND-${refund.id}` },
+        data: { paymentStatus: nextStatus },
       });
       if (changed.count !== 1) throw new Error("ONLINE_ORDER_REFUND_CONFLICT");
       const [cashAccount, salesAccount] = await Promise.all([
@@ -112,7 +112,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await tx.auditEvent.create({ data: {
         organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
         action: "online_order.refund_recorded", entityType: "OnlineOrder", entityId: order.id,
-        metadata: { refundId: refund.id, amount: amount.toString(), providerReference, reason, paymentStatus: nextStatus },
+        metadata: { refundId: refund.id, amount: amount.toString(), providerReference, reason, paymentStatus: nextStatus, journalReference: `ONLINE-REFUND-${refund.id}` },
       } });
       return refund;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
