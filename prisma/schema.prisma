@@ -324,6 +324,7 @@ model Branch {
   saleReturns        SaleReturn[]
   purchaseOrders     PurchaseOrder[]
   onlineOrders       OnlineOrder[]
+  onlineOrderRefunds OnlineOrderRefund[]
   onlineStockReservations OnlineStockReservation[]
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
