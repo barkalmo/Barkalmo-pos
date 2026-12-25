@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import styles from "./online-orders.module.css";
 
@@ -85,7 +85,7 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
     finally { setMpesaSettingsLoading(false); }
   }
 
-  async function saveMpesaSettings(event: React.FormEvent<HTMLFormElement>) {
+  async function saveMpesaSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setMpesaSettingsSaving(true); setError(""); setNotice("");
     try {
       const response = await fetch(configBase, {
