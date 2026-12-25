@@ -143,7 +143,7 @@ export default async function OrganizationAdminPage({
         <section className="org-admin-section">
           <div className="org-admin-section-heading">
             <div><span className="org-admin-eyebrow">ORGANISATION STRUCTURE</span><h2>Branches</h2><p>Active branches visible to your membership.</p></div>
-            <span className="org-admin-count">{branches.length} VISIBLE</span>
+            <div className="org-admin-heading-actions"><span className="org-admin-count">{branches.length} VISIBLE</span>{hasPermission(permissions, "branches.read") || hasPermission(permissions, "branches.manage") ? <Link className="org-admin-manage-link" href={`/organizations/${slug}/admin/branches`}>Manage branches ↗</Link> : null}</div>
           </div>
           <div className="org-admin-branch-grid">
             {branches.map((branch) => (
