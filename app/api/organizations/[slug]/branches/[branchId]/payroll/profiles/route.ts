@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const baseSalary = money(body.baseSalary), fixedAllowance = money(body.fixedAllowance ?? "0"), standardDeduction = money(body.standardDeduction ?? "0");
     const effectiveFromText = typeof body.effectiveFrom === "string" ? body.effectiveFrom : "";
     const effectiveFrom = /^\d{4}-\d{2}-\d{2}$/.test(effectiveFromText) ? new Date(effectiveFromText + "T00:00:00.000Z") : null;
-    if (!membershipId || !baseSalary || !fixedAllowance || !standardDeduction || baseSalary.isNegative() || fixedAllowance.isNegative() || standardDeduction.isNegative() || standardDeduction.greaterThan(baseSalary.plus(fixedAllowance)) || !effectiveFrom || effectiveFrom.toISOString().slice(0,10) !== effectiveFromText) {
+    if (!membershipId || !baseSalary || !fixedAllowance || !standardDeduction || !baseSalary.isPositive() || fixedAllowance.isNegative() || standardDeduction.isNegative() || standardDeduction.greaterThan(baseSalary.plus(fixedAllowance)) || !effectiveFrom || effectiveFrom.toISOString().slice(0,10) !== effectiveFromText) {
       return NextResponse.json({ error: "Check the employee, salary, allowance, deduction and effective date." }, { status: 400 });
     }
     const membership = await prisma.membership.findFirst({ where: { id: membershipId, organizationId: actor.organizationId, status: "ACTIVE", branches: { some: { branchId: actor.branchId } } }, select: { id: true } });
