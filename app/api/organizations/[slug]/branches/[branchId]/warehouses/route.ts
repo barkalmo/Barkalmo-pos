@@ -12,7 +12,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "inventory.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const [products, warehouses] = await Promise.all([\n      prisma.product.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", trackInventory: true }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, quantityScale: true, unitOfMeasure: true } }),\n      prisma.warehouse.findMany({
+    const [products, warehouses] = await Promise.all([
+      prisma.product.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", trackInventory: true }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, quantityScale: true, unitOfMeasure: true } }),
+      prisma.warehouse.findMany({
       where: { organizationId: actor.organizationId, branchId: actor.branchId },
       orderBy: [{ status: "asc" }, { name: "asc" }],
       include: {
@@ -20,8 +22,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         movements: { orderBy: { createdAt: "desc" }, take: 12, include: { product: { select: { name: true, sku: true } }, actor: { select: { displayName: true } } } },
         _count: { select: { lots: true } },
       },
-    });
-    return NextResponse.json({ warehouses: warehouses.map(w => ({
+    }),
+    ]);
+    return NextResponse.json({ products, warehouses: warehouses.map(w => ({
       id: w.id, code: w.code, name: w.name, status: w.status, lotCount: w._count.lots,
       balances: w.balances.map(b => ({ product: b.product, quantity: b.quantity.toString() })),
       movements: w.movements.map(m => ({ id: m.id, type: m.type, quantity: m.quantity.toString(), reference: m.reference, note: m.note, createdAt: m.createdAt.toISOString(), product: m.product, actorName: m.actor.displayName })),
