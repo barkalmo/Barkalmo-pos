@@ -37,7 +37,7 @@ export function PlatformBilling() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load billing records."); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
   const invoices = useMemo(() => subscriptions.flatMap(subscription => subscription.invoices.map(invoice => ({
     ...invoice, organizationName: subscription.organization.name, planName: subscription.plan.name,
