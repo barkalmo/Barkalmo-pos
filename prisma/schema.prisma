@@ -1086,6 +1086,7 @@ model OnlineOrder {
   stockReservations OnlineStockReservation[]
   refunds OnlineOrderRefund[]
   paymentStatus    OnlineOrderPaymentStatus @default(PENDING)
+  paymentMethod PaymentMethod?
   paymentReference String?
   paymentVerifiedAt DateTime?
   createdAt        DateTime @default(now())
