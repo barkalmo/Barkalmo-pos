@@ -12,7 +12,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "inventory.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const warehouses = await prisma.warehouse.findMany({
+    const [products, warehouses] = await Promise.all([\n      prisma.product.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", trackInventory: true }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, quantityScale: true, unitOfMeasure: true } }),\n      prisma.warehouse.findMany({
       where: { organizationId: actor.organizationId, branchId: actor.branchId },
       orderBy: [{ status: "asc" }, { name: "asc" }],
       include: {
