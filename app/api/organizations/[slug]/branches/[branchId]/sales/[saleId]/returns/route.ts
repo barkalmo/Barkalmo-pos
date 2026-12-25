@@ -288,11 +288,30 @@ export async function POST(
         });
       }
 
+      const [cashAccount, salesAccount] = await Promise.all([
+        tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "1000" } }, create: { organizationId: actor.organizationId, code: "1000", name: "Cash at bank", type: "ASSET" }, update: {} }),
+        tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "4000" } }, create: { organizationId: actor.organizationId, code: "4000", name: "Sales revenue", type: "INCOME" }, update: {} }),
+      ]);
+      const refundDate = new Date(record.createdAt.toISOString().slice(0,10)+"T00:00:00.000Z");
+      await tx.journalEntry.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, reference: `RETURN-${record.id}`,
+        description: `Sales return ${record.reference}`, entryDate: refundDate, createdById: actor.userId,
+        lines: { create: [
+          { accountId: salesAccount.id, debit: calculated, credit: new Prisma.Decimal(0) },
+          { accountId: cashAccount.id, debit: new Prisma.Decimal(0), credit: calculated },
+        ] },
+      } });
+      await tx.financeEntry.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, type: "EXPENSE", category: "Sales returns",
+        description: `Refund for receipt ${sale.receiptNo}`, amount: calculated, paymentMethod: refundMethod as PaymentMethod,
+        reference: refundReference || reference, entryDate: refundDate, createdById: actor.userId,
+      } });
+
       await tx.auditEvent.create({
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "sale.return.processed", entityType: "SaleReturn", entityId: record.id,
-          metadata: { saleId: sale.id, receiptNo: sale.receiptNo, reference, refundMethod: refundMethod as PaymentMethod, refundAmount: calculated.toString(), lineCount: requested.length, fullyReturned, loyaltyAdjustmentCount },
+          metadata: { saleId: sale.id, receiptNo: sale.receiptNo, reference, refundMethod: refundMethod as PaymentMethod, refundAmount: calculated.toString(), lineCount: requested.length, fullyReturned, loyaltyAdjustmentCount, journalReference: `RETURN-${record.id}` },
         },
       });
       return { record, replayed: false };
