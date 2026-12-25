@@ -10,11 +10,48 @@ export class PlatformAdminError extends Error {
   }
 }
 
+/**
+ * One-time, fail-closed bootstrap for the earliest account.
+ *
+ * The deployment migration is the primary bootstrap mechanism. This guarded
+ * fallback covers deployments where the migration runner reports no pending
+ * migrations despite the bootstrap row being absent. It cannot elevate a
+ * later account and will not recreate a grant after any grant record exists.
+ */
+async function bootstrapFirstAccountPlatformAdmin(userId: string): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO "PlatformAdminGrant" ("id", "userId", "grantedAt", "revokedAt")
+    SELECT
+      'bootstrap-first-platform-admin',
+      first_user."id",
+      CURRENT_TIMESTAMP,
+      NULL
+    FROM (
+      SELECT "id"
+      FROM "User"
+      ORDER BY "createdAt" ASC, "id" ASC
+      LIMIT 1
+    ) AS first_user
+    WHERE first_user."id" = ${userId}
+      AND NOT EXISTS (SELECT 1 FROM "PlatformAdminGrant")
+    ON CONFLICT ("userId") DO NOTHING
+  `;
+}
+
 export async function hasActivePlatformAdminGrant(userId: string): Promise<boolean> {
-  const grant = await prisma.platformAdminGrant.findFirst({
+  let grant = await prisma.platformAdminGrant.findFirst({
     where: { userId, revokedAt: null },
     select: { id: true },
   });
+
+  if (!grant) {
+    await bootstrapFirstAccountPlatformAdmin(userId);
+    grant = await prisma.platformAdminGrant.findFirst({
+      where: { userId, revokedAt: null },
+      select: { id: true },
+    });
+  }
+
   return Boolean(grant);
 }
 
