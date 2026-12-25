@@ -3,7 +3,7 @@ name: Barkalmo CI
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, 'feature/branch-reorder-monitoring']
 
 concurrency:
   group: barkalmo-ci-${{ github.event.pull_request.number || github.ref }}
