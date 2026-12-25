@@ -68,7 +68,7 @@ export default async function PlatformOperationsPage() {
         <div>
           <span className="platform-kicker">BACKUP AND RECOVERY</span>
           <h2>Hosting-level recovery controls</h2>
-          <p>Database backups and point-in-time recovery are managed by the hosting provider, not by the POS application. Open the database's Recovery page in the hosting dashboard to check eligibility, create exports, or start a restore. Always restore to a separate database, validate it, then switch the application connection only after verification.</p>
+          <p>Database backups and point-in-time recovery are managed by the hosting provider, not by the POS application. Open the database&apos;s Recovery page in the hosting dashboard to check eligibility, create exports, or start a restore. Always restore to a separate database, validate it, then switch the application connection only after verification.</p>
           <p className="platform-operations-warning">A successful health check is not proof that a backup exists or can be restored. Record a successful restore drill before treating disaster recovery as verified.</p>
         </div>
       </section>
