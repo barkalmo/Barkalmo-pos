@@ -8,8 +8,8 @@ type ReportData = {
   organization: { currencyCode: string; timeZone: string };
   branch: { id: string; name: string };
   range: { from: string; to: string };
-  sales: { transactions: number; subtotal: string; tax: string; gross: string };
-  dailySales: { day: string; transactions: number; gross: string }[];
+  sales: { transactions: number; subtotal: string; tax: string; gross: string; returns: string; net: string };
+  dailySales: { day: string; transactions: number; net: string }[];
   paymentMix: { method: string; amount: string; transactions: number }[];
   topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
   finance: { income: string; expenses: string };
@@ -79,7 +79,7 @@ export function ReportsDashboard({
     };
   }, [load]);
 
-  const maxDailyGross = Math.max(1, ...((data?.dailySales ?? []).map((item) => Number(item.gross))));
+  const maxDailyNet = Math.max(1, ...((data?.dailySales ?? []).map((item) => Number(item.net))));
   const financeNet = Number(data?.finance.income ?? 0) - Number(data?.finance.expenses ?? 0);
 
   function exportCsv() {
@@ -95,10 +95,12 @@ export function ReportsDashboard({
       ["Subtotal", data.sales.subtotal],
       ["Tax", data.sales.tax],
       ["Gross sales", data.sales.gross],
+      ["Returns and refunds", data.sales.returns],
+      ["Net sales", data.sales.net],
       [],
       ["Daily sales"],
-      ["Date", "Transactions", "Gross sales"],
-      ...data.dailySales.map((item) => [item.day, item.transactions, item.gross]),
+      ["Date", "Transactions", "Net sales"],
+      ...data.dailySales.map((item) => [item.day, item.transactions, item.net]),
       [],
       ["Payment mix"],
       ["Method", "Transactions", "Amount"],
@@ -131,7 +133,7 @@ export function ReportsDashboard({
           <p className={styles.eyebrow}>BRANCH PERFORMANCE</p>
           <h1>Reports</h1>
           <p className={styles.subtitle}>
-            Sales activity, payment mix, best-selling products and finance ledger totals for {data?.branch.name ?? "this branch"}.
+            Net sales after returns, payment mix, best-selling products and finance ledger totals for {data?.branch.name ?? "this branch"}.
           </p>
         </div>
         <div className={styles.actions}>
@@ -152,20 +154,20 @@ export function ReportsDashboard({
 
       <section className={styles.metrics} aria-label="Sales summary">
         <article><span>COMPLETED TRANSACTIONS</span><strong>{loading ? "—" : (data?.sales.transactions ?? 0).toLocaleString("en-KE")}</strong><small>Within selected dates</small></article>
-        <article><span>GROSS SALES</span><strong>{loading ? "—" : money(data?.sales.gross ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Completed receipts</small></article>
+        <article><span>NET SALES</span><strong>{loading ? "—" : money(data?.sales.net ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Returns: {money(data?.sales.returns ?? "0", data?.organization.currencyCode ?? "KES")}</small></article>
         <article><span>FINANCE INCOME</span><strong>{loading ? "—" : money(data?.finance.income ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Active ledger entries</small></article>
         <article><span>FINANCE EXPENSES</span><strong>{loading ? "—" : money(data?.finance.expenses ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Active ledger entries</small></article>
       </section>
 
       <div className={styles.grid}>
         <section className={styles.panel}>
-          <div className={styles.panelHeading}><div><p className={styles.eyebrow}>SALES TREND</p><h2>Daily gross sales</h2></div></div>
+          <div className={styles.panelHeading}><div><p className={styles.eyebrow}>SALES TREND</p><h2>Daily net sales</h2></div></div>
           {loading ? <p className={styles.empty}>Loading report data…</p> : !data?.dailySales.length ? <p className={styles.empty}>No completed sales in this date range.</p> : (
-            <div className={styles.chart} role="img" aria-label="Daily gross sales bar chart">
+            <div className={styles.chart} role="img" aria-label="Daily net sales bar chart">
               {data.dailySales.map((item) => (
                 <div className={styles.barColumn} key={item.day}>
-                  <strong>{money(item.gross, data?.organization.currencyCode ?? "KES")}</strong>
-                  <div className={styles.barTrack}><span style={{ height: `${Math.max(3, Number(item.gross) / maxDailyGross * 100)}%` }} /></div>
+                  <strong>{money(item.net, data?.organization.currencyCode ?? "KES")}</strong>
+                  <div className={styles.barTrack}><span style={{ height: `${Math.max(3, Number(item.net) / maxDailyNet * 100)}%` }} /></div>
                   <small>{dateLabel(item.day)}</small>
                   <small>{item.transactions} tx</small>
                 </div>
@@ -209,7 +211,7 @@ export function ReportsDashboard({
           )}
         </section>
       </div>
-      <p className={styles.note}>All figures are limited to the selected organization and branch. Sales include completed receipts only; finance totals include active income and expense entries.</p>
+      <p className={styles.note}>All figures are limited to the selected organization and branch. Sales include completed receipts and recorded return adjustments; finance totals include active income and expense entries.</p>
     </main>
   );
 }
