@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./platform-billing.module.css";
 
-type Plan = { id: string; code: string; name: string; monthlyPrice: string; annualPrice: string; currencyCode: string; active: boolean };
+type Plan = { id: string; code: string; name: string; monthlyPrice: string; annualPrice: string; currencyCode: string; invoiceDueDays: number; active: boolean };
 type Organization = { id: string; name: string; slug: string };
 type Payment = { id: string; amount: string; method: string; reference: string; createdAt: string };
 type Invoice = { id: string; invoiceNumber: string; amount: string; currencyCode: string; status: string; dueAt: string; periodStart: string; periodEnd: string; payments: Payment[] };
@@ -20,7 +20,7 @@ export function PlatformBilling() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [planForm, setPlanForm] = useState({ code: "", name: "", monthlyPrice: "", annualPrice: "", currencyCode: "KES", description: "" });
+  const [planForm, setPlanForm] = useState({ code: "", name: "", monthlyPrice: "", annualPrice: "", currencyCode: "KES", invoiceDueDays: "7", description: "" });
   const [assignForm, setAssignForm] = useState({ organizationId: "", planId: "", billingCycle: "MONTHLY", trialEndsAt: "" });
   const [invoiceForm, setInvoiceForm] = useState({ subscriptionId: "", periodStart: "", periodEnd: "", dueAt: "" });
   const [paymentForm, setPaymentForm] = useState({ invoiceId: "", amount: "", method: "MOBILE_MONEY", reference: "", note: "" });
@@ -64,7 +64,7 @@ export function PlatformBilling() {
   async function createPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = await submit("create_plan", planForm);
-    if (result) setPlanForm({ code: "", name: "", monthlyPrice: "", annualPrice: "", currencyCode: "KES", description: "" });
+    if (result) setPlanForm({ code: "", name: "", monthlyPrice: "", annualPrice: "", currencyCode: "KES", invoiceDueDays: "7", description: "" });
   }
   async function assignSubscription(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,10 +94,11 @@ export function PlatformBilling() {
         <label>Monthly price<input value={planForm.monthlyPrice} onChange={e => setPlanForm(v => ({ ...v, monthlyPrice: e.target.value }))} required inputMode="decimal" placeholder="1500.00" /></label>
         <label>Annual price<input value={planForm.annualPrice} onChange={e => setPlanForm(v => ({ ...v, annualPrice: e.target.value }))} required inputMode="decimal" placeholder="15000.00" /></label>
         <label>Currency<input value={planForm.currencyCode} onChange={e => setPlanForm(v => ({ ...v, currencyCode: e.target.value.toUpperCase() }))} required maxLength={3} /></label>
+        <label>Invoice due days<input value={planForm.invoiceDueDays} onChange={e => setPlanForm(v => ({ ...v, invoiceDueDays: e.target.value }))} required type="number" min="0" max="90" /></label>
         <label className={styles.wide}>Description<input value={planForm.description} onChange={e => setPlanForm(v => ({ ...v, description: e.target.value }))} maxLength={1000} /></label>
         <button disabled={busy}>{busy ? "Saving…" : "Create plan"}</button>
       </form>
-      <div className={styles.planList}>{plans.map(plan => <div key={plan.id}><b>{plan.name} · {plan.code}</b><span>{money(plan.monthlyPrice, plan.currencyCode)} / month · {money(plan.annualPrice, plan.currencyCode)} / year</span></div>)}</div>
+      <div className={styles.planList}>{plans.map(plan => <div key={plan.id}><b>{plan.name} · {plan.code}</b><span>{money(plan.monthlyPrice, plan.currencyCode)} / month · {money(plan.annualPrice, plan.currencyCode)} / year · due in {plan.invoiceDueDays} days</span></div>)}</div>
     </section>
 
     <section className={styles.panel}><div><span className={styles.kicker}>CUSTOMER WORKSPACES</span><h2>Assign subscription</h2></div>
