@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Prisma } from "../generated/prisma/client";
 import {
   darajaTimestamp,
   decimalToWholeKes,
@@ -35,9 +34,13 @@ test("invalid encryption key is rejected instead of storing plaintext", () => {
   assert.throws(() => encryptMpesaSecret("secret"), /32-byte key/);
 });
 
-test("STK push amount must be a positive whole-KES amount within the provider limit", () => {
-  assert.equal(decimalToWholeKes(new Prisma.Decimal("125")), 125);
-  assert.equal(decimalToWholeKes(new Prisma.Decimal("125.50")), null);
-  assert.equal(decimalToWholeKes(new Prisma.Decimal("0")), null);
-  assert.equal(decimalToWholeKes(new Prisma.Decimal("250001")), 250001);
+function decimal(value: number) {
+  return { isInteger: () => Number.isInteger(value), isPositive: () => value > 0, toNumber: () => value };
+}
+
+test("STK push amount must be a positive whole-KES safe integer", () => {
+  assert.equal(decimalToWholeKes(decimal(125)), 125);
+  assert.equal(decimalToWholeKes(decimal(125.5)), null);
+  assert.equal(decimalToWholeKes(decimal(0)), null);
+  assert.equal(decimalToWholeKes(decimal(Number.MAX_SAFE_INTEGER + 1)), null);
 });
