@@ -88,7 +88,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const balanceQuantity = balance?.quantity ?? new Prisma.Decimal(0);
       const reserved = reservations._sum.quantity ?? new Prisma.Decimal(0);
       const lotAvailable = lots.reduce((sum, lot) => sum.plus(lot.remainingQuantity), new Prisma.Decimal(0));
-      const available = Prisma.Decimal.min(balanceQuantity, lotAvailable.minus(reserved).max(0));
+      const available = Prisma.Decimal.min(balanceQuantity, Prisma.Decimal.max(lotAvailable.minus(reserved), new Prisma.Decimal(0)));
       if (quantity.gt(available)) throw new Error("Transfer exceeds unreserved, non-expired lot stock available at the source branch.");
       const reference = "TRF-" + new Date().toISOString().slice(0,10).replace(/-/g,"") + "-" + crypto.randomUUID().slice(0,8).toUpperCase();
       const transfer = await tx.inventoryTransfer.create({
