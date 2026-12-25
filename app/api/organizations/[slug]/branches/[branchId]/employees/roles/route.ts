@@ -37,6 +37,7 @@ export async function GET(
         permissions: role.permissions.map(({ permission }) => permission),
       })),
       capabilities: { canAssign, canInvite, canManage: hasPermission(actor.permissions, "roles.manage") },
+      permissionCatalogue: PERMISSION_CATALOG.map(([code, description]) => ({ code, description })),
     });
   } catch (error) {
     if (error instanceof OrganizationContextError) {
