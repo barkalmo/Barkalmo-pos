@@ -111,24 +111,49 @@ export async function POST(request: NextRequest) {
       if (!organization || !plan) return NextResponse.json({ error: "Organisation or active subscription plan not found." }, { status: 404 });
       const now = new Date();
       const cycle = billingCycle as SubscriptionBillingCycle;
-      const currentPeriodEnd = addCycle(now, cycle);
       const status: SubscriptionStatus = trialEndsAt && trialEndsAt > now ? "TRIALING" : "PAST_DUE";
-      const subscription = await prisma.subscription.upsert({
-        where: { organizationId },
-        create: {
-          organizationId, planId, billingCycle: cycle, status, currentPeriodStart: now,
-          currentPeriodEnd, trialEndsAt, startedAt: now,
-        },
-        update: {
-          planId, billingCycle: cycle, status, currentPeriodStart: now,
-          currentPeriodEnd, trialEndsAt, cancelledAt: null, cancelAtPeriodEnd: false,
-        },
-      });
-      await prisma.auditEvent.create({ data: {
-        organizationId, actorUserId: actor.userId, action: "platform.subscription.assigned",
-        entityType: "Subscription", entityId: subscription.id,
-        metadata: { planId, billingCycle: cycle, status, trialEndsAt: trialEndsAt?.toISOString() ?? null },
-      } });
+      const periodStart = status === "TRIALING" ? trialEndsAt as Date : now;
+      const currentPeriodEnd = status === "TRIALING" ? periodStart : addCycle(periodStart, cycle);
+      const subscription = await prisma.$transaction(async tx => {
+        const saved = await tx.subscription.upsert({
+          where: { organizationId },
+          create: {
+            organizationId, planId, billingCycle: cycle, status, currentPeriodStart: now,
+            currentPeriodEnd, trialEndsAt, startedAt: now,
+          },
+          update: {
+            planId, billingCycle: cycle, status, currentPeriodStart: now,
+            currentPeriodEnd, trialEndsAt, cancelledAt: null, cancelAtPeriodEnd: false,
+          },
+        });
+        if (status !== "TRIALING") {
+          const periodEnd = addCycle(now, cycle);
+          const dueAt = new Date(now.getTime() + plan.invoiceDueDays * 86400000);
+          const invoiceNumber = "BK-" + organization.slug.toUpperCase().slice(0, 12) + "-" + now.toISOString().slice(0, 10).replace(/-/g, "");
+          const existing = await tx.subscriptionInvoice.findFirst({
+            where: { organizationId, subscriptionId: saved.id, periodStart: now, periodEnd },
+            select: { id: true },
+          });
+          if (!existing) {
+            const invoice = await tx.subscriptionInvoice.create({ data: {
+              organizationId, subscriptionId: saved.id, invoiceNumber,
+              amount: cycle === "ANNUAL" ? plan.annualPrice : plan.monthlyPrice,
+              currencyCode: plan.currencyCode, periodStart: now, periodEnd, dueAt,
+            } });
+            await tx.auditEvent.create({ data: {
+              organizationId, actorUserId: actor.userId, action: "platform.subscription.invoice_created",
+              entityType: "SubscriptionInvoice", entityId: invoice.id,
+              metadata: { invoiceNumber, amount: invoice.amount.toString(), periodStart: now.toISOString(), periodEnd: periodEnd.toISOString() },
+            } });
+          }
+        }
+        await tx.auditEvent.create({ data: {
+          organizationId, actorUserId: actor.userId, action: "platform.subscription.assigned",
+          entityType: "Subscription", entityId: saved.id,
+          metadata: { planId, billingCycle: cycle, status, trialEndsAt: trialEndsAt?.toISOString() ?? null },
+        } });
+        return saved;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       return NextResponse.json({ subscription: { id: subscription.id, status: subscription.status } }, { status: 201 });
     }
 
