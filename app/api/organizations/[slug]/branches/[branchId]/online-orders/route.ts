@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isSameRequestOrigin } from "@/lib/security/request-origin";
-import { OnlineOrderStatus, Prisma } from "@/generated/prisma/client";
+import { OnlineOrderStatus, PaymentMethod, Prisma } from "@/generated/prisma/client";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
@@ -78,7 +78,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!hasPermission(actor.permissions, "online_orders.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const orderId = request.nextUrl.searchParams.get("orderId");
     if (!orderId) return NextResponse.json({ error: "Order reference is required." }, { status: 400 });
-    const current = await prisma.onlineOrder.findFirst({ where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId }, select: { id: true, status: true, paymentStatus: true } });
+    const current = await prisma.onlineOrder.findFirst({ where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId }, select: { id: true, status: true, paymentStatus: true, total: true } });
     if (!current) return NextResponse.json({ error: "Order not found." }, { status: 404 });
     const allowed: Record<OnlineOrderStatus, OnlineOrderStatus[]> = {
       NEW: ["CONFIRMED", "CANCELLED"],
@@ -93,23 +93,47 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const paymentStatus = body && typeof body === "object" ? (body as Record<string, unknown>).paymentStatus : null;
     const paymentReference = body && typeof body === "object" && typeof (body as Record<string, unknown>).paymentReference === "string"
       ? ((body as Record<string, unknown>).paymentReference as string).trim().slice(0, 120) : "";
+    const paymentMethod = body && typeof body === "object" ? (body as Record<string, unknown>).paymentMethod : null;
     if (paymentStatus !== null && paymentStatus !== undefined &&
-        (paymentStatus !== "PAID_VERIFIED" || !paymentReference)) {
-      return NextResponse.json({ error: "A verified payment must include its transaction reference." }, { status: 400 });
+        (paymentStatus !== "PAID_VERIFIED" || !paymentReference || !Object.values(PaymentMethod).includes(paymentMethod as PaymentMethod))) {
+      return NextResponse.json({ error: "A verified payment must include its transaction reference and payment method." }, { status: 400 });
     }
     if (paymentStatus === "PAID_VERIFIED" && current.status === "CANCELLED") {
       return NextResponse.json({ error: "Cancelled orders cannot be marked as paid." }, { status: 409 });
+    }
+    if (paymentStatus === "PAID_VERIFIED" && current.paymentStatus !== "PENDING" && current.paymentStatus !== "FAILED") {
+      return NextResponse.json({ error: "Only an unpaid order can be marked as paid." }, { status: 409 });
     }
     const updated = await prisma.$transaction(async tx => {
       if (paymentStatus === "PAID_VERIFIED") {
         await tx.onlineOrder.updateMany({
           where: { id: current.id, organizationId: actor.organizationId, branchId: actor.branchId },
-          data: { paymentStatus: "PAID_VERIFIED", paymentReference, paymentVerifiedAt: new Date() },
+          data: { paymentStatus: "PAID_VERIFIED", paymentReference, paymentMethod: paymentMethod as PaymentMethod, paymentVerifiedAt: new Date() },
         });
+        const [cashAccount, salesAccount] = await Promise.all([
+          tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "1000" } }, create: { organizationId: actor.organizationId, code: "1000", name: "Cash at bank", type: "ASSET" }, update: {} }),
+          tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "4000" } }, create: { organizationId: actor.organizationId, code: "4000", name: "Sales revenue", type: "INCOME" }, update: {} }),
+        ]);
+        const paymentDate = new Date();
+        const journalReference = `ONLINE-${current.id}`;
+        await tx.journalEntry.create({ data: {
+          organizationId: actor.organizationId, branchId: actor.branchId, reference: journalReference,
+          description: `Online order payment ${current.id.slice(-8).toUpperCase()}`, entryDate: new Date(paymentDate.toISOString().slice(0,10)+"T00:00:00.000Z"), createdById: actor.userId,
+          lines: { create: [
+            { accountId: cashAccount.id, debit: current.total, credit: new Prisma.Decimal(0) },
+            { accountId: salesAccount.id, debit: new Prisma.Decimal(0), credit: current.total },
+          ] },
+        } });
+        await tx.financeEntry.create({ data: {
+          organizationId: actor.organizationId, branchId: actor.branchId, type: "INCOME", category: "Online sales",
+          description: `Verified online order payment ${current.id.slice(-8).toUpperCase()}`, amount: current.total,
+          paymentMethod: paymentMethod as PaymentMethod, reference: paymentReference,
+          entryDate: new Date(paymentDate.toISOString().slice(0,10)+"T00:00:00.000Z"), createdById: actor.userId,
+        } });
         await tx.auditEvent.create({ data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "online_order.payment_manually_verified", entityType: "OnlineOrder", entityId: current.id,
-          metadata: { paymentReference },
+          metadata: { paymentReference, paymentMethod, journalReference: `ONLINE-${current.id}` },
         } });
       }
       if (status === "CONFIRMED" && current.status === "NEW") {
