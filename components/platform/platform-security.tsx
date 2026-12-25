@@ -94,6 +94,6 @@ export function PlatformSecurity() {
       <div className="platform-security-heading"><div><span className="platform-kicker">AUDIT TRAIL</span><h2>Recent security events</h2><p>Administrative session revocations are recorded with actor, target account and timestamp.</p></div></div>
       {events.length === 0 ? <p className="platform-empty">No platform security events have been recorded yet.</p> : <div className="platform-security-events">{events.map(event => <article key={event.id}><div><strong>{event.action.replace(/_/g, " ")}</strong><p>{event.targetUser ? event.targetUser.displayName + " · " + event.targetUser.email : "Account unavailable"}</p><small>By {event.actor.displayName} · {event.actor.email}</small></div><time>{new Date(event.createdAt).toLocaleString()}</time></article>)}</div>}
     </section>
-    <p className="platform-boundary">Session revocation affects only the selected session. It does not disable the account or change organization memberships. The platform administrator's current session is protected from accidental revocation.</p>
+    <p className="platform-boundary">Session revocation affects only the selected session. It does not disable the account or change organization memberships. The platform administrator&apos;s current session is protected from accidental revocation.</p>
   </main>;
 }
