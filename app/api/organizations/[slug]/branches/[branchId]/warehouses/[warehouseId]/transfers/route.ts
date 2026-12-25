@@ -44,7 +44,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const prior = await tx.warehouseMovement.findFirst({ where: { organizationId: actor.organizationId, idempotencyKey: "transfer:" + idempotencyKey } });
       if (prior) {
         if (prior.warehouseId !== warehouseId || prior.productId !== productId || prior.type !== "DISPATCH" || !prior.quantity.equals(quantity)) throw new Error("Idempotency key was already used for a different transfer.");
-        return { dispatchId: prior.id, replay: true };
+        const pairedReceipt = await tx.warehouseMovement.findFirst({ where: { organizationId: actor.organizationId, warehouseId: destination.id, productId, type: "RECEIPT", idempotencyKey: "transfer-receipt:" + idempotencyKey } });
+        if (!pairedReceipt || !pairedReceipt.quantity.equals(quantity)) throw new Error("The original transfer receipt could not be reconciled.");
+        return { dispatchId: prior.id, receiptId: pairedReceipt.id, replay: true };
       }
       const lots = await tx.warehouseLot.findMany({
         where: { organizationId: actor.organizationId, warehouseId, productId, remainingQuantity: { gt: 0 }, OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }] },
