@@ -10,6 +10,10 @@ type Invitation = { id: string; email: string; displayName: string; createdAt: s
 export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
   const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/employees`, [organizationSlug, branchId]);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [employeesTotal, setEmployeesTotal] = useState(0);
+  const [employeesHasMore, setEmployeesHasMore] = useState(false);
+  const [loadingMoreEmployees, setLoadingMoreEmployees] = useState(false);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [canInvite, setCanInvite] = useState(false);
@@ -26,14 +30,18 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
   const load = useCallback(async () => {
     setError("");
     try {
+      const employeeParams = new URLSearchParams({ page: "1" });
+      if (employeeSearch.trim()) employeeParams.set("q", employeeSearch.trim());
       const [employeeResponse, invitationResponse, roleResponse] = await Promise.all([
-        fetch(base, { cache: "no-store" }),
+        fetch(`${base}?${employeeParams.toString()}`, { cache: "no-store" }),
         fetch(`${base}/invitations`, { cache: "no-store" }),
         fetch(`${base}/roles`, { cache: "no-store" }),
       ]);
       const employeeData = await employeeResponse.json();
       if (!employeeResponse.ok) throw new Error(employeeData.error || "Could not load employee roster");
       setEmployees(employeeData.employees || []);
+      setEmployeesTotal(Number(employeeData.total) || 0);
+      setEmployeesHasMore(Boolean(employeeData.hasMore));
       if (invitationResponse.ok) {
         const data = await invitationResponse.json();
         setInvitations(data.invitations || []);
@@ -55,9 +63,28 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load employee administration");
     } finally { setLoading(false); }
-  }, [base]);
+  }, [base, employeeSearch]);
 
-  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
+
+  const loadMoreEmployees = useCallback(async () => {
+    if (loadingMoreEmployees || !employeesHasMore) return;
+    setLoadingMoreEmployees(true); setError("");
+    try {
+      const params = new URLSearchParams({ page: String(Math.floor(employees.length / 50) + 1) });
+      if (employeeSearch.trim()) params.set("q", employeeSearch.trim());
+      const response = await fetch(`${base}?${params.toString()}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load more employees");
+      setEmployees(current => {
+        const ids = new Set(current.map(employee => employee.membershipId));
+        return [...current, ...(Array.isArray(data.employees) ? data.employees.filter((employee: Employee) => !ids.has(employee.membershipId)) : [])];
+      });
+      setEmployeesTotal(Number(data.total) || 0);
+      setEmployeesHasMore(Boolean(data.hasMore));
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load more employees"); }
+    finally { setLoadingMoreEmployees(false); }
+  }, [base, employees.length, employeeSearch, loadingMoreEmployees, employeesHasMore]);
 
   async function createInvitation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice(""); setInviteUrl("");
@@ -120,7 +147,9 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
       <div className="employee-admin-grid">
         <section className="employee-panel employee-roster">
           <div className="employee-panel-heading"><div><span className="employee-eyebrow">BRANCH TEAM</span><h2>Employees <span>{employees.length}</span></h2></div></div>
+          <div className="employee-directory-tools"><span>{employees.length} loaded · {employeesTotal} total</span><input value={employeeSearch} onChange={event => setEmployeeSearch(event.target.value)} placeholder="Search employee name or email…" aria-label="Search employees" /></div>
           {loading ? <p className="employee-muted">Loading employee records…</p> : employees.length === 0 ? <p className="employee-empty">No active employees are assigned to this branch yet.</p> : <div className="employee-table-wrap"><table><thead><tr><th>Employee</th><th>Assigned roles</th><th>Manage role</th></tr></thead><tbody>{employees.map((employee) => <tr key={employee.membershipId}><td><strong>{employee.user.displayName}</strong><small>{employee.user.email}</small><small>{employee.user.status.toLowerCase()}</small></td><td><div className="employee-role-chips">{employee.roles.map((role) => <span key={role.id}>{role.name}{canAssign && <button type="button" aria-label={`Remove ${role.name}`} disabled={busy} onClick={() => void changeRole(employee.membershipId, role.id, "remove")}>×</button>}</span>)}</div></td><td>{canAssign ? <select aria-label={`Assign role to ${employee.user.displayName}`} value="" disabled={busy || roles.length === 0} onChange={(event) => { if (event.target.value) void changeRole(employee.membershipId, event.target.value, "add"); }}><option value="">Add a role…</option>{roles.filter((role) => !employee.roles.some((assigned) => assigned.id === role.id)).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select> : <span className="employee-muted">View only</span>}</td></tr>)}</tbody></table></div>}
+          {employeesHasMore && <div className="employee-load-more"><button type="button" onClick={() => void loadMoreEmployees()} disabled={loadingMoreEmployees}>{loadingMoreEmployees ? "Loading…" : `Load more employees · ${Math.max(0, employeesTotal - employees.length)} remaining`}</button></div>}
         </section>
         <section className="employee-panel employee-invite-panel">
           <span className="employee-eyebrow">ONBOARDING</span><h2>Invite an employee</h2><p className="employee-muted">Create a time-limited invitation and assign the initial organization roles.</p>
