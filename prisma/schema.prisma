@@ -176,6 +176,8 @@ model AuthAttempt {
 model Organization {
   id                 String              @id @default(cuid())
   name               String
+  currencyCode       String              @default("KES") @db.VarChar(3)
+  timeZone           String              @default("Africa/Nairobi")
   slug               String              @unique
   status             RecordStatus        @default(ACTIVE)
   branches           Branch[]

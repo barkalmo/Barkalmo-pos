@@ -45,6 +45,9 @@ export async function GET(
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
 
+    const organization = await prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { currencyCode: true, timeZone: true } });
+    if (!organization) return NextResponse.json({ error: "Organisation not found" }, { status: 404 });
+
     const saleWhere: Prisma.SaleWhereInput = {
       branchId: actor.branchId,
       status: SaleStatus.COMPLETED,
@@ -115,6 +118,7 @@ export async function GET(
     };
 
     return NextResponse.json({
+      organization: { currencyCode: organization.currencyCode, timeZone: organization.timeZone },
       branch: { id: actor.branchId, name: actor.branchName },
       range: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) },
       sales: {

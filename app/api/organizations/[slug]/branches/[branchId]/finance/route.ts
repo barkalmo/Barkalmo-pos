@@ -28,6 +28,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     if (!hasPermission(actor.permissions, "finance.read") && !hasPermission(actor.permissions, "finance.manage")) {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
+    const organization = await prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { currencyCode: true, timeZone: true } });
+    if (!organization) return NextResponse.json({ error: "Organisation not found" }, { status: 404 });
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
@@ -41,6 +43,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       prisma.financeEntry.aggregate({ where: { ...where, type: "EXPENSE", entryDate: { gte: monthStart, lt: nextMonth } }, _sum: { amount: true }, _count: true }),
     ]);
     return NextResponse.json({
+      currencyCode: organization.currencyCode,
+      timeZone: organization.timeZone,
       entries: entries.map(entry => ({ ...entry, amount: entry.amount.toString(), entryDate: entry.entryDate.toISOString().slice(0, 10), createdAt: entry.createdAt.toISOString(), voidedAt: entry.voidedAt?.toISOString() ?? null })),
       month: {
         income: (income._sum.amount ?? new Prisma.Decimal(0)).toString(),

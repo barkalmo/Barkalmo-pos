@@ -5,6 +5,7 @@ import Link from "next/link";
 import styles from "./reports-dashboard.module.css";
 
 type ReportData = {
+  organization: { currencyCode: string; timeZone: string };
   branch: { id: string; name: string };
   range: { from: string; to: string };
   sales: { transactions: number; subtotal: string; tax: string; gross: string };
@@ -14,10 +15,10 @@ type ReportData = {
   finance: { income: string; expenses: string };
 };
 
-const money = (value: string | number) =>
-  Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const dateLabel = (value: string) =>
-  new Date(`${value}T00:00:00.000Z`).toLocaleDateString("en-KE", { day: "numeric", month: "short" });
+const money = (value: string | number, currencyCode: string) =>
+  new Intl.NumberFormat("en", { style: "currency", currency: currencyCode, currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value));
+const dateLabel = (value: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en", { timeZone, day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00.000Z`));
 
 function csvCell(value: string | number) {
   const text = String(value);
@@ -148,9 +149,9 @@ export function ReportsDashboard({
 
       <section className={styles.metrics} aria-label="Sales summary">
         <article><span>COMPLETED TRANSACTIONS</span><strong>{loading ? "—" : (data?.sales.transactions ?? 0).toLocaleString("en-KE")}</strong><small>Within selected dates</small></article>
-        <article><span>GROSS SALES</span><strong>{loading ? "—" : `KES ${money(data?.sales.gross ?? "0")}`}</strong><small>Completed receipts</small></article>
-        <article><span>FINANCE INCOME</span><strong>{loading ? "—" : `KES ${money(data?.finance.income ?? "0")}`}</strong><small>Active ledger entries</small></article>
-        <article><span>FINANCE EXPENSES</span><strong>{loading ? "—" : `KES ${money(data?.finance.expenses ?? "0")}`}</strong><small>Active ledger entries</small></article>
+        <article><span>GROSS SALES</span><strong>{loading ? "—" : money(data?.sales.gross ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Completed receipts</small></article>
+        <article><span>FINANCE INCOME</span><strong>{loading ? "—" : money(data?.finance.income ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Active ledger entries</small></article>
+        <article><span>FINANCE EXPENSES</span><strong>{loading ? "—" : money(data?.finance.expenses ?? "0", data?.organization.currencyCode ?? "KES")}</strong><small>Active ledger entries</small></article>
       </section>
 
       <div className={styles.grid}>
@@ -160,9 +161,9 @@ export function ReportsDashboard({
             <div className={styles.chart} role="img" aria-label="Daily gross sales bar chart">
               {data.dailySales.map((item) => (
                 <div className={styles.barColumn} key={item.day}>
-                  <strong>KES {money(item.gross)}</strong>
+                  <strong>{money(item.gross, data?.organization.currencyCode ?? "KES")}</strong>
                   <div className={styles.barTrack}><span style={{ height: `${Math.max(3, Number(item.gross) / maxDailyGross * 100)}%` }} /></div>
-                  <small>{dateLabel(item.day)}</small>
+                  <small>{dateLabel(item.day, data?.organization.timeZone ?? "Africa/Nairobi")}</small>
                   <small>{item.transactions} tx</small>
                 </div>
               ))}
@@ -177,7 +178,7 @@ export function ReportsDashboard({
               {data.paymentMix.map((item) => (
                 <div className={styles.listRow} key={item.method}>
                   <span><strong>{item.method.replace(/_/g, " ")}</strong><small>{item.transactions} transactions</small></span>
-                  <strong>KES {money(item.amount)}</strong>
+                  <strong>{money(item.amount, data?.organization.currencyCode ?? "KES")}</strong>
                 </div>
               ))}
             </div>
@@ -188,7 +189,7 @@ export function ReportsDashboard({
           <div className={styles.panelHeading}><div><p className={styles.eyebrow}>PRODUCT PERFORMANCE</p><h2>Top 10 products</h2></div></div>
           {loading ? <p className={styles.empty}>Loading product totals…</p> : !data?.topProducts.length ? <p className={styles.empty}>No product sales in this date range.</p> : (
             <div className={styles.tableWrap}><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>QTY</th><th className={styles.amount}>REVENUE</th></tr></thead><tbody>
-              {data.topProducts.map((item) => <tr key={item.productId}><td><strong>{item.name}</strong></td><td>{item.sku}</td><td>{Number(item.quantity).toLocaleString("en-KE")}</td><td className={styles.amount}>KES {money(item.revenue)}</td></tr>)}
+              {data.topProducts.map((item) => <tr key={item.productId}><td><strong>{item.name}</strong></td><td>{item.sku}</td><td>{Number(item.quantity).toLocaleString("en-KE")}</td><td className={styles.amount}>{money(item.revenue, data?.organization.currencyCode ?? "KES")}</td></tr>)}
             </tbody></table></div>
           )}
         </section>
@@ -197,9 +198,9 @@ export function ReportsDashboard({
           <div className={styles.panelHeading}><div><p className={styles.eyebrow}>FINANCE LEDGER</p><h2>Income and expenses</h2></div></div>
           {loading ? <p className={styles.empty}>Loading finance totals…</p> : (
             <div className={styles.financeSummary}>
-              <div><span>Income</span><strong>KES {money(data?.finance.income ?? "0")}</strong></div>
-              <div><span>Expenses</span><strong>KES {money(data?.finance.expenses ?? "0")}</strong></div>
-              <div className={styles.net}><span>Net ledger movement</span><strong>KES {money(financeNet)}</strong></div>
+              <div><span>Income</span><strong>{money(data?.finance.income ?? "0", data?.organization.currencyCode ?? "KES")}</strong></div>
+              <div><span>Expenses</span><strong>{money(data?.finance.expenses ?? "0", data?.organization.currencyCode ?? "KES")}</strong></div>
+              <div className={styles.net}><span>Net ledger movement</span><strong>{money(financeNet, data?.organization.currencyCode ?? "KES")}</strong></div>
               <small>Voided entries are excluded. Ledger totals are shown separately from sales and are not added to gross sales.</small>
             </div>
           )}
