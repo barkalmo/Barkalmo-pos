@@ -120,7 +120,6 @@ export function Purchasing({ organizationSlug, branchId }: { organizationSlug: s
     finally { setSaving(false); }
   }
 
-  const openOrders = orders.filter(o => ["ORDERED", "PARTIALLY_RECEIVED"].includes(o.status));
   const supplierInput = (key: keyof typeof supplier, label: string, type = "text") => <label>{label}<input type={type} value={supplier[key]} onChange={e => setSupplier(s => ({ ...s, [key]: e.target.value }))} /></label>;
 
   return <main className={styles.page}>
