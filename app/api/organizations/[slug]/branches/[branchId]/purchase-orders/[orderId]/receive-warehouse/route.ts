@@ -44,7 +44,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (!warehouse) throw new Error("Select an active warehouse belonging to this branch.");
       const order = await tx.purchaseOrder.findFirst({
         where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId },
-        include: { supplier: { select: { id: true } }, lines: { include: { product: { select: { id: true, name: true, quantityScale: true, trackInventory: true } } } },
+        include: { supplier: { select: { id: true } }, lines: { include: { product: { select: { id: true, name: true, quantityScale: true, trackInventory: true } } } } },
       });
       if (!order) throw new Error("Purchase order not found for this branch.");
       const priorMovements = await tx.warehouseMovement.findMany({
