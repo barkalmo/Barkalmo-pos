@@ -43,10 +43,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const warehouse = await tx.warehouse.findFirst({ where: { id: warehouseId, organizationId: actor.organizationId, branchId: actor.branchId, status: "ACTIVE" }, select: { id: true } });
       if (!warehouse) throw new Error("Select an active warehouse belonging to this branch.");
       const order = await tx.purchaseOrder.findFirst({
-        where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId, status: { in: ["ORDERED", "PARTIALLY_RECEIVED"] } },
+        where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId },
         include: { supplier: { select: { id: true } }, lines: { include: { product: { select: { id: true, name: true, quantityScale: true, trackInventory: true } } } },
       });
-      if (!order) throw new Error("Purchase order is not open for receiving.");
+      if (!order) throw new Error("Purchase order not found for this branch.");
+      const priorMovements = await tx.warehouseMovement.findMany({
+        where: { organizationId: actor.organizationId, idempotencyKey: { in: [...lines.keys()].map(lineId => {
+          const line = order.lines.find(candidate => candidate.id === lineId);
+          return line ? `PO-WH:${order.id}:${idempotencyKey}:${line.productId}` : "invalid";
+        }) } },
+        select: { id: true, warehouseId: true, productId: true, quantity: true, type: true, idempotencyKey: true },
+      });
+      if (priorMovements.length > 0) {
+        const replayMatches = priorMovements.length === lines.size && [...lines.entries()].every(([lineId, item]) => {
+          const line = order.lines.find(candidate => candidate.id === lineId);
+          const movement = line && priorMovements.find(candidate => candidate.idempotencyKey === `PO-WH:${order.id}:${idempotencyKey}:${line.productId}`);
+          return Boolean(line && movement && movement.warehouseId === warehouseId && movement.productId === line.productId && movement.type === "RECEIPT" && movement.quantity.equals(item.quantity));
+        });
+        if (replayMatches) return { orderNumber: order.orderNumber, status: order.status, warehouseId, receivedLines: lines.size, replay: true };
+        throw new Error("Receipt idempotency key was already used for a different request.");
+      }
+      if (!["ORDERED", "PARTIALLY_RECEIVED"].includes(order.status)) throw new Error("Purchase order is not open for receiving.");
       const known = new Map(order.lines.map(line => [line.id, line]));
       for (const [lineId, item] of lines) {
         const line = known.get(lineId);
@@ -54,9 +71,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if (!line.product.trackInventory) throw new Error("Non-inventory products cannot be received into warehouse stock.");
         if (item.quantity.decimalPlaces() > line.product.quantityScale) throw new Error("Received quantity exceeds product precision.");
         if (line.receivedQuantity.plus(item.quantity).greaterThan(line.orderedQuantity)) throw new Error("Received quantity exceeds the outstanding purchase order quantity.");
-        const movementKey = `PO-WH:${order.id}:${idempotencyKey}:${line.productId}`;
-        const prior = await tx.warehouseMovement.findFirst({ where: { organizationId: actor.organizationId, idempotencyKey: movementKey } });
-        if (prior) throw new Error("This warehouse receipt request was already processed. Refresh the order.");
       }
       for (const [lineId, item] of lines) {
         const line = known.get(lineId)!;
@@ -84,7 +98,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const status = complete ? "RECEIVED" : anyReceived ? "PARTIALLY_RECEIVED" : "ORDERED";
       await tx.purchaseOrder.update({ where: { id: order.id }, data: { status, receivedAt: complete ? new Date() : null } });
       await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "purchase_order.warehouse_receipt_completed", entityType: "PurchaseOrder", entityId: order.id, metadata: { orderNumber: order.orderNumber, warehouseId, lineCount: lines.size, status } } });
-      return { orderNumber: order.orderNumber, status, warehouseId, receivedLines: lines.size };
+      return { orderNumber: order.orderNumber, status, warehouseId, receivedLines: lines.size, replay: false };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return NextResponse.json({ received: true, ...result }, { status: 201 });
   } catch (error) {
