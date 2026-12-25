@@ -41,7 +41,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const type = body.type;
     if (!/^[A-Z0-9_-]{2,20}$/.test(code) || name.length < 2 || name.length > 100 || !types.includes(type as typeof types[number])) return NextResponse.json({ error: "Provide a valid account code, name and account type." }, { status: 400 });
     const account = await prisma.account.create({ data: { organizationId: actor.organizationId, code, name, type: type as typeof types[number] } });
-    await prisma.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "accounting.account.created", entityType: "Account", entityId: account.id, metadata: { code, type } } });
+    await prisma.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "accounting.account.created", entityType: "Account", entityId: account.id, metadata: { code, type: type as typeof types[number] } } });
     return NextResponse.json({ account }, { status: 201 });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
