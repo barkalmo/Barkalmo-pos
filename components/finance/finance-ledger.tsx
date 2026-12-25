@@ -85,7 +85,7 @@ export function FinanceLedger({ organizationSlug, branchId }: { organizationSlug
       <form className={styles.form} onSubmit={createEntry}>
         <label>Entry type<select value={type} onChange={e => setType(e.target.value as "EXPENSE" | "INCOME")}><option value="EXPENSE">Expense</option><option value="INCOME">Income</option></select></label>
         <label>Category<input required maxLength={80} value={category} onChange={e => setCategory(e.target.value)} placeholder={type === "EXPENSE" ? "e.g. Rent, utilities, transport" : "e.g. Service income, other receipts"} /></label>
-        <label>Amount (KES)<input required inputMode="decimal" pattern="\\d+(\\.\\d{1,2})?" value={amount} onChange={e => setAmount(e.target.value)} /></label>
+        <label>Amount (KES)<input required inputMode="decimal" pattern="\d+(\.\d{1,2})?" value={amount} onChange={e => setAmount(e.target.value)} /></label>
         <label>Payment method<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>{methods.map(method => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
         <label>Entry date<input type="date" required value={entryDate} onChange={e => setEntryDate(e.target.value)} /></label>
         <label>Reference (optional)<input maxLength={120} value={reference} onChange={e => setReference(e.target.value)} placeholder="Receipt, invoice or transaction ref" /></label>
