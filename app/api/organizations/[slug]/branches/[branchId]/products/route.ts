@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { Prisma, ProductCodeType, UnitOfMeasure } from "@/generated/prisma/client";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
@@ -8,13 +9,6 @@ export const runtime = "nodejs";
 
 const UNITS = new Set(Object.values(UnitOfMeasure));
 const CODE_TYPES = new Set(Object.values(ProductCodeType));
-
-function originIsAllowed(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try { return new URL(origin).origin === request.nextUrl.origin; }
-  catch { return false; }
-}
 
 function respondError(error: unknown, fallback: string) {
   if (error instanceof OrganizationContextError) {
@@ -104,7 +98,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string; branchId: string }> },
 ) {
-  if (!originIsAllowed(request)) {
+  if (!isSameRequestOrigin(request)) {
     return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   }
   const { slug, branchId } = await params;
