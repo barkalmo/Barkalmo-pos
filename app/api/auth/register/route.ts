@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 export const runtime = "nodejs";
 
 function slugify(value: string) {
-  return value.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase()
+  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
 }
 
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
   const slug = slugify(typeof data.slug === "string" && data.slug.trim() ? data.slug : organizationName);
 
   if (displayName.length < 2 || displayName.length > 120 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       password.length < 12 || password.length > 256 ||
       organizationName.length < 2 || organizationName.length > 120 ||
       branchName.length < 2 || branchName.length > 100 ||
