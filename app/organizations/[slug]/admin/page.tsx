@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
+import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
 
@@ -28,6 +29,7 @@ export default async function OrganizationAdminPage({
   const session = await getCurrentSession();
   if (!session) redirect("/sign-in");
 
+  const platformAdmin = await hasActivePlatformAdminGrant(session.user.id);
   const now = new Date();
   const organization = await prisma.organization.findFirst({
     where: { slug, status: "ACTIVE" },
@@ -35,7 +37,7 @@ export default async function OrganizationAdminPage({
   });
   if (!organization) notFound();
 
-  const membership = await prisma.membership.findFirst({
+  const membership = platformAdmin ? null : await prisma.membership.findFirst({
     where: {
       organizationId: organization.id,
       userId: session.user.id,
@@ -58,14 +60,14 @@ export default async function OrganizationAdminPage({
       },
     },
   });
-  if (!membership) notFound();
+  if (!membership && !platformAdmin) notFound();
 
-  const invalidRole = membership.roles.some(({ role }) => role.organizationId !== organization.id);
+  const invalidRole = membership?.roles.some(({ role }) => role.organizationId !== organization.id) ?? false;
   if (invalidRole) notFound();
 
-  const permissions = membership.roles.flatMap(({ role }) =>
+  const permissions = platformAdmin ? ["*"] : (membership?.roles.flatMap(({ role }) =>
     role.permissions.map(({ permission }) => permission.code),
-  );
+  ) ?? []);
   const canAdminister =
     hasPermission(permissions, "organization.read") ||
     hasPermission(permissions, "organization.manage") ||
@@ -77,7 +79,7 @@ export default async function OrganizationAdminPage({
     hasPermission(permissions, "audit.read");
   if (!canAdminister) notFound();
 
-  const assignedBranches = membership.branches.map(({ branch }) => branch);
+  const assignedBranches = membership?.branches.map(({ branch }) => branch) ?? [];
   const canReadBranches = hasPermission(permissions, "branches.read") || hasPermission(permissions, "branches.manage");
   const canReadEmployees = hasPermission(permissions, "employees.read") || hasPermission(permissions, "employees.manage");
   const canReadProducts = hasPermission(permissions, "products.read");
@@ -115,7 +117,7 @@ export default async function OrganizationAdminPage({
   ]);
 
   const branchCount = allBranchCount ?? assignedBranches.length;
-  const defaultBranch = assignedBranches[0];
+  const defaultBranch = assignedBranches[0] ?? branches[0];
   const visibleServices = services.filter(({ permission }) => hasPermission(permissions, permission));
 
   return (
@@ -131,9 +133,9 @@ export default async function OrganizationAdminPage({
         <div className="org-admin-breadcrumb">ORGANISATION / ADMINISTRATION</div>
         <section className="org-admin-hero">
           <div>
-            <span className="org-admin-eyebrow">ORGANISATION ADMINISTRATOR</span>
+            <span className="org-admin-eyebrow">{platformAdmin ? "PLATFORM SUPERADMIN · ORGANISATION VIEW" : "ORGANISATION ADMINISTRATOR"}</span>
             <h1>{organization.name}</h1>
-            <p>Manage your organisation, review access and open the operational workspaces available to your role.</p>
+            <p>{platformAdmin ? "You have platform-wide access to this organisation, every active branch and its available operational workspaces." : "Manage your organisation, review access and open the operational workspaces available to your role."}</p>
             <span className="org-admin-status"><i /> Active organisation</span>
           </div>
           <div className="org-admin-hero-mark" aria-hidden="true">b.</div>
@@ -208,7 +210,7 @@ export default async function OrganizationAdminPage({
           </section>
         ) : null}
 
-        <footer className="org-admin-footer"><span>barkalmo. · Organisation workspace</span><span>Organisation access is separate from platform administration.</span></footer>
+        <footer className="org-admin-footer"><span>barkalmo. · Organisation workspace</span>{platformAdmin ? <Link href="/platform">Return to platform administration ↗</Link> : <span>Organisation access is separate from platform administration.</span>}</footer>
       </div>
     </main>
   );
