@@ -125,6 +125,7 @@ enum InventoryCountStatus {
 enum WarehouseMovementType {
   RECEIPT
   DISPATCH
+  COUNT_VARIANCE
 }
 
 model User {
@@ -141,6 +142,8 @@ model User {
   approvedInventoryCounts InventoryCountSession[] @relation("InventoryCountApprover")
   inventoryTransfers InventoryTransfer[]
   warehouseMovements WarehouseMovement[]
+  createdWarehouseCounts WarehouseCountSession[] @relation("WarehouseCountCreator")
+  approvedWarehouseCounts WarehouseCountSession[] @relation("WarehouseCountApprover")
   sessions      AuthSession[]
   sentEmployeeInvitations EmployeeInvitation[] @relation("EmployeeInvitationSender")
   platformAdminGrant PlatformAdminGrant?
@@ -212,6 +215,7 @@ model Organization {
   financeEntries FinanceEntry[]
   warehouses Warehouse[]
   warehouseMovements WarehouseMovement[]
+  warehouseCounts WarehouseCountSession[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -347,6 +351,7 @@ model Product {
   inventoryMoves  InventoryMovement[]
   warehouseBalances WarehouseBalance[]
   warehouseLots WarehouseLot[]
+  warehouseCountLines WarehouseCountLine[]
   warehouseMovements WarehouseMovement[]
   saleLines       SaleLine[]
   purchaseOrderLines PurchaseOrderLine[]
@@ -468,6 +473,7 @@ model Warehouse {
   balances       WarehouseBalance[]
   lots           WarehouseLot[]
   movements      WarehouseMovement[]
+  counts         WarehouseCountSession[]
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   @@unique([organizationId, id])
@@ -505,9 +511,54 @@ model WarehouseLot {
   receivedAt        DateTime @default(now())
   warehouse         Warehouse @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Cascade)
   product           Product @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  countLines        WarehouseCountLine[]
   @@unique([warehouseId, productId, lotCode])
   @@index([organizationId, warehouseId, productId, expiryDate, remainingQuantity])
   @@index([organizationId, purchaseOrderId, purchaseOrderLineId])
+}
+
+
+model WarehouseCountSession {
+  id             String @id @default(cuid())
+  organizationId String
+  warehouseId    String
+  reference      String
+  status         InventoryCountStatus @default(COUNTING)
+  note           String?
+  createdById    String
+  approvedById   String?
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  warehouse      Warehouse @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Restrict)
+  createdBy      User @relation("WarehouseCountCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy     User? @relation("WarehouseCountApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  lines          WarehouseCountLine[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, id])
+  @@unique([warehouseId, reference])
+  @@index([organizationId, warehouseId, status, createdAt])
+}
+
+model WarehouseCountLine {
+  id                 String @id @default(cuid())
+  organizationId     String
+  sessionId          String
+  warehouseLotId     String
+  productId          String
+  lotCode            String
+  expectedQuantity   Decimal @db.Decimal(18,3)
+  countedQuantity    Decimal? @db.Decimal(18,3)
+  variance            Decimal? @db.Decimal(18,3)
+  note               String?
+  session            WarehouseCountSession @relation(fields: [organizationId, sessionId], references: [organizationId, id], onDelete: Cascade)
+  warehouseLot       WarehouseLot @relation(fields: [warehouseLotId], references: [id], onDelete: Restrict)
+  product            Product @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@unique([sessionId, warehouseLotId])
+  @@index([organizationId, productId])
 }
 
 model WarehouseMovement {
