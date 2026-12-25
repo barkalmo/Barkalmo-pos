@@ -5,12 +5,13 @@ import Link from "next/link";
 import styles from "./online-orders.module.css";
 
 type OrderLine = { id: string; productName: string; sku: string; quantity: string; unitPrice: string; lineTotal: string };
+type OrderRefund = { id: string; amount: string; providerReference: string; reason: string; createdAt: string };
 type Order = {
   id: string; reference: string; customerName: string; customerPhone: string; customerEmail: string | null;
   fulfillmentType: "PICKUP" | "DELIVERY"; deliveryAddress: string | null; customerNote: string | null;
   status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;
-  paymentStatus: "PENDING" | "PAID_VERIFIED" | "FAILED" | "REFUNDED"; paymentReference: string | null;
-  createdAt: string; lines: OrderLine[];
+  paymentStatus: "PENDING" | "PAID_VERIFIED" | "PARTIALLY_REFUNDED" | "FAILED" | "REFUNDED"; paymentReference: string | null;
+  createdAt: string; lines: OrderLine[]; refunds: OrderRefund[];
 };
 const money = (value: string) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const labels: Record<Order["status"], string> = { NEW: "New", CONFIRMED: "Confirmed", READY: "Ready", FULFILLED: "Fulfilled", CANCELLED: "Cancelled" };
@@ -84,6 +85,29 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
     finally { setBusy(""); }
   }
 
+  async function refund(order: Order) {
+    const alreadyRefunded = order.refunds.reduce((sum, item) => sum + Number(item.amount), 0);
+    const remaining = Math.max(0, Number(order.total) - alreadyRefunded);
+    if (remaining <= 0) return;
+    const amount = window.prompt(`Remaining refundable amount: KES ${money(String(remaining))}. Enter the amount already refunded by the payment provider:`, remaining.toFixed(2));
+    if (!amount?.trim()) return;
+    const providerReference = window.prompt("Enter the provider-issued refund transaction reference (only after the provider confirms the reversal):");
+    if (!providerReference?.trim()) return;
+    const reason = window.prompt("Reason for refund:");
+    if (!reason?.trim()) return;
+    setBusy(order.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${base}/${encodeURIComponent(order.id)}/refunds`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: amount.trim(), providerReference: providerReference.trim(), reason: reason.trim(), idempotencyKey: crypto.randomUUID() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Refund could not be recorded.");
+      setNotice(`Refund of KES ${money(String(result.refund.amount))} recorded for order ${order.reference}.`);
+      await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Refund could not be recorded."); }
+    finally { setBusy(""); }
+  }
   const visible = orders;
   function actions(order: Order) {
     if (order.status === "NEW") return <><button onClick={() => void update(order, "CONFIRMED")} disabled={busy === order.id}>Confirm order</button><button className={styles.cancel} onClick={() => void update(order, "CANCELLED")} disabled={busy === order.id}>Cancel</button></>;
@@ -103,10 +127,11 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
         <div className={styles.orderGrid}><div><span className={styles.label}>CUSTOMER</span><strong>{order.customerName}</strong><a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>{order.customerEmail && <a href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a>}</div><div><span className={styles.label}>FULFILMENT</span><strong>{order.fulfillmentType === "PICKUP" ? "Branch collection" : "Delivery requested"}</strong><p>{order.deliveryAddress || "Customer will collect from this branch."}</p></div><div><span className={styles.label}>ORDER TOTAL</span><strong className={styles.amount}>KES {money(order.total)}</strong><p>{order.lines.length} product line(s)</p></div></div>
         <div className={styles.lines}>{order.lines.map(line => <div key={line.id}><span>{line.productName} <small>({line.sku})</small> × {line.quantity}</span><b>KES {money(line.lineTotal)}</b></div>)}</div>
         {order.customerNote && <p className={styles.note}><b>Customer note:</b> {order.customerNote}</p>}
-        <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus}</span><div>{actions(order)}</div></div>
+        <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus === "PARTIALLY_REFUNDED" ? "Partially refunded" : order.paymentStatus}</span><div>{actions(order)}{(order.paymentStatus === "PAID_VERIFIED" || order.paymentStatus === "PARTIALLY_REFUNDED") && <button className={styles.refresh} onClick={() => void refund(order)} disabled={busy === order.id}>Record refund</button>}</div></div>
+        {order.refunds.length > 0 && <div className={styles.lines}><b>Refund history</b>{order.refunds.map(item => <div key={item.id}><span>KES {money(item.amount)} · {item.reason} <small>({item.providerReference})</small></span><b>{new Date(item.createdAt).toLocaleString()}</b></div>)}</div>}
       </article>)}</div>}
       {hasMore && <div className={styles.loadMore}><span>{orders.length} loaded · {totalOrders} total</span><button type="button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more orders"}</button></div>}
     </section>
-    <p className={styles.disclaimer}>Confirming an order reserves tracked stock. Cancellation releases it; fulfilment deducts it from inventory. Payment is not collected here: only record PAID after an authorized staff member independently verifies the transaction reference.</p>
+    <p className={styles.disclaimer}>Confirming an order reserves tracked stock. Cancellation releases it; fulfilment deducts it from inventory. Payment is not collected here. Only record a refund after the payment provider has completed the reversal and issued its reference; this screen records the refund for reconciliation and does not move money or restore stock.</p>
   </main>;
 }
