@@ -57,6 +57,11 @@ enum LoyaltyTransactionType {
   EXPIRY
 }
 
+enum FinanceEntryType {
+  EXPENSE
+  INCOME
+}
+
 enum SaleStatus {
   DRAFT
   COMPLETED
@@ -138,6 +143,8 @@ model User {
   cashierShifts CashierShift[] @relation("CashierShiftCashier")
   closedCashierShifts CashierShift[] @relation("CashierShiftClosedBy")
   cashierCashMovements CashMovement[] @relation("CashMovementActor")
+  createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
+  voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
@@ -192,6 +199,7 @@ model Organization {
   promotionRedemptions PromotionRedemption[]
   onlineOrders OnlineOrder[]
   onlineStockReservations OnlineStockReservation[]
+  financeEntries FinanceEntry[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -297,6 +305,7 @@ model Branch {
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
   cashierShifts CashierShift[]
+  financeEntries FinanceEntry[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -916,3 +925,31 @@ model PurchaseOrderLine {
   @@index([productId])
 }
 
+
+
+model FinanceEntry {
+  id             String           @id @default(cuid())
+  organizationId String
+  branchId       String
+  type           FinanceEntryType
+  category       String
+  description    String
+  amount         Decimal          @db.Decimal(18, 2)
+  paymentMethod  PaymentMethod
+  reference      String?
+  entryDate      DateTime         @db.Date
+  createdById    String
+  voidedById     String?
+  voidedAt       DateTime?
+  voidReason     String?
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch           @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  createdBy      User             @relation("FinanceEntryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  voidedBy       User?            @relation("FinanceEntryVoider", fields: [voidedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  @@unique([organizationId, id])
+  @@index([organizationId, branchId, entryDate])
+  @@index([organizationId, branchId, type, entryDate])
+  @@index([createdById, createdAt])
+}
