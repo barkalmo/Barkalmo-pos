@@ -70,7 +70,7 @@ export default async function OrganizationTeamPage({
   const visibleBranchIds = visibleBranches.map((branch) => branch.id);
 
   const rawPage = query.page ?? "1";
-  const parsedPage = /^\\d{1,6}$/.test(rawPage) ? Number(rawPage) : 1;
+  const parsedPage = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 1;
   const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? Math.min(parsedPage, 100000) : 1;
   const search = (query.q ?? "").trim().slice(0, 100);
   const membershipWhere = {
