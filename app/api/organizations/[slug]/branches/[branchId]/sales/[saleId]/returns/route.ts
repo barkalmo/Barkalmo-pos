@@ -103,7 +103,18 @@ export async function POST(
 
       const sale = await tx.sale.findFirst({
         where: { id: saleId, branchId: actor.branchId },
-        include: { lines: { include: { product: { select: { id: true, name: true, trackInventory: true, quantityScale: true } }, lotAllocations: { include: { lot: { select: { id: true, remainingQuantity: true, lotCode: true } } } } } },
+        include: {
+          lines: {
+            include: {
+              product: { select: { id: true, name: true, trackInventory: true, quantityScale: true } },
+              lotAllocations: {
+                include: {
+                  lot: { select: { id: true, remainingQuantity: true, lotCode: true } },
+                },
+              },
+            },
+          },
+        },
       });
       if (!sale) throw new Error("SALE_NOT_FOUND");
       if (sale.status !== "COMPLETED" && sale.status !== "PARTIALLY_REFUNDED") throw new Error("SALE_NOT_RETURNABLE");
