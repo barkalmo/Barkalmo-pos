@@ -169,7 +169,7 @@ export async function POST(
       const subtotal = saleLines.reduce((sum, line) => sum.plus(line.lineTotal), new Prisma.Decimal(0)).toDecimalPlaces(2);
       if (!subtotal.isPositive()) throw new Error("Sale total must be greater than zero.");
 
-      let promotion: { id: string; code: string | null; name: string; discountType: PromotionDiscountType; discountValue: Prisma.Decimal; minimumSubtotal: Prisma.Decimal; maximumDiscount: Prisma.Decimal | null; usageLimit: number | null; productIds: string[] } | null = null;
+      let promotion: { id: string; code: string | null; name: string; discountType: PromotionDiscountType; discountValue: Prisma.Decimal; minimumSubtotal: Prisma.Decimal; maximumDiscount: Prisma.Decimal | null; usageLimit: number | null; products: { id: string }[] } | null = null;
       let promotionDiscount = new Prisma.Decimal(0);
       if (promotionCode) {
         promotion = await tx.promotion.findFirst({
@@ -354,7 +354,8 @@ export async function POST(
     if (error instanceof Error && error.message === "CASHIER_SHIFT_REQUIRED") return NextResponse.json({ error: "Open your cashier shift in Front Office → Cashout before completing a sale." }, { status: 409 });
     if (error instanceof Error && error.message === "CUSTOMER_NOT_FOUND") return NextResponse.json({ error: "Customer is not active or does not belong to this organization." }, { status: 404 });
     const promotionErrors: Record<string, string> = {
-      PROMOTION_NOT_AVAILABLE: "This promotion code is invalid, inactive or outside its valid dates.",\n      PROMOTION_NO_ELIGIBLE_ITEMS: "This promotion does not apply to any products in the sale.",
+      PROMOTION_NOT_AVAILABLE: "This promotion code is invalid, inactive or outside its valid dates.",
+      PROMOTION_NO_ELIGIBLE_ITEMS: "This promotion does not apply to any products in the sale.",
       PROMOTION_MINIMUM_NOT_MET: "The sale does not meet this promotion's minimum subtotal.",
       PROMOTION_USAGE_LIMIT_REACHED: "This promotion has reached its redemption limit.",
       PROMOTION_DISCOUNT_EXCEEDS_SALE: "This promotion would make the sale total zero. Choose a smaller discount.",
