@@ -16,7 +16,19 @@ export default async function OrganizationBranchesPage({ params }: { params: Pro
   const now = new Date();
   const membership = await prisma.membership.findFirst({
     where: { organizationId: organization.id, userId: session.user.id, status: "ACTIVE", startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-    include: { roles: { include: { role: { include: { permissions: { include: { permission: { select: { code: true } } } } } } } },
+    include: {
+      roles: {
+        include: {
+          role: {
+            include: {
+              permissions: {
+                include: { permission: { select: { code: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
   });
   if (!membership || membership.roles.some(({ role }) => role.organizationId !== organization.id)) notFound();
   const permissions = membership.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code));
