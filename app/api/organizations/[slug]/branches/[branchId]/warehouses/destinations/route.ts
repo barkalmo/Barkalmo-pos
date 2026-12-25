@@ -15,7 +15,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const branchScope = actor.isPlatformAdmin
       ? undefined
       : await prisma.membership.findFirst({
-          where: { id: actor.membershipId ?? undefined, organizationId: actor.organizationId, userId: actor.userId, status: "ACTIVE" },
+          where: { id: actor.membershipId ?? undefined, organizationId: actor.organizationId, userId: actor.userId, status: "ACTIVE", startsAt: { lte: new Date() }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
           select: { branches: { select: { branchId: true } } },
         });
     if (!actor.isPlatformAdmin && !branchScope) {
@@ -26,6 +26,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       where: {
         organizationId: actor.organizationId,
         status: "ACTIVE",
+        branch: { status: "ACTIVE" },
         ...(branchIds ? { branchId: { in: branchIds } } : {}),
       },
       orderBy: [{ branch: { name: "asc" } }, { name: "asc" }],
