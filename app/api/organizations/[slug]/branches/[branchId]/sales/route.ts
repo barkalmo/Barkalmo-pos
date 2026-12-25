@@ -309,7 +309,7 @@ export async function POST(
       LOYALTY_DISCOUNT_EXCEEDS_SALE: "The points discount must be less than the sale subtotal.",
     };
     if (error instanceof Error && loyaltyErrors[error.message]) return NextResponse.json({ error: loyaltyErrors[error.message] }, { status: 409 });
-    if (error instanceof Error && (error.message.includes("Insufficient") || error.message.includes("unavailable") ||
+    if (error instanceof Error && (error.message.includes("Insufficient") || error.message.includes("insufficient") || error.message.includes("unavailable") || error.message.includes("Lot stock changed") ||
       error.message.includes("precision") || error.message.includes("greater than zero"))) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
