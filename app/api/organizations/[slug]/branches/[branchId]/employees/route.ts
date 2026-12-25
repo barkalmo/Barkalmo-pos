@@ -23,6 +23,13 @@ export async function GET(
   { params }: { params: Promise<{ slug: string; branchId: string }> },
 ) {
   const { slug, branchId } = await params;
+  const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
+  const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+    return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
+  }
+  const pageSize = 50;
 
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
@@ -30,15 +37,23 @@ export async function GET(
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
 
-    const memberships = await prisma.membership.findMany({
-      where: {
-        organizationId: actor.organizationId,
-        status: "ACTIVE",
-        startsAt: { lte: new Date() },
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        branches: { some: { branchId: actor.branchId } },
-      },
-      orderBy: [{ user: { displayName: "asc" } }, { createdAt: "asc" }],
+    const where = {
+      organizationId: actor.organizationId,
+      status: "ACTIVE" as const,
+      startsAt: { lte: new Date() },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      branches: { some: { branchId: actor.branchId } },
+      ...(search ? { user: { OR: [
+        { displayName: { contains: search, mode: "insensitive" as const } },
+        { email: { contains: search, mode: "insensitive" as const } },
+      ] } } : {}),
+    };
+    const [memberships, total] = await Promise.all([
+      prisma.membership.findMany({
+      where,
+      orderBy: [{ user: { displayName: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
       select: {
         id: true,
         startsAt: true,
@@ -49,10 +64,13 @@ export async function GET(
           select: { role: { select: { id: true, key: true, name: true } } },
         },
       },
-    });
+      }),
+      prisma.membership.count({ where }),
+    ]);
 
     return NextResponse.json({
       branchId: actor.branchId,
+      page, pageSize, total, hasMore: page * pageSize < total,
       employees: memberships.map((membership) => ({
         membershipId: membership.id,
         user: membership.user,
