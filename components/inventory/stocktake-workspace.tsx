@@ -34,14 +34,15 @@ export function StocktakeWorkspace({ organizationSlug, branchId }: { organizatio
     setCounts(Object.fromEntries(detail.lines.map(line => [line.id, line.countedQuantity ?? ""])));
   }, [root]);
 
+  const selectedId = selected?.id;
   const refresh = useCallback(async () => {
     setError("");
     try {
       await loadSessions();
-      if (selected?.id) await loadDetail(selected.id);
+      if (selectedId) await loadDetail(selectedId);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to refresh stocktakes"); }
     finally { setLoading(false); }
-  }, [loadDetail, loadSessions, selected?.id]);
+  }, [loadDetail, loadSessions, selectedId]);
   useEffect(() => { const timer = window.setTimeout(() => { void refresh(); }, 0); return () => window.clearTimeout(timer); }, [refresh]);
 
   async function createSession() {
