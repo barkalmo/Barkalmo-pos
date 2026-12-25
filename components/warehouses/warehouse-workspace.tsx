@@ -1,0 +1,131 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import styles from "./warehouse-workspace.module.css";
+
+type Product = { id: string; name: string; sku: string; quantityScale: number; unitOfMeasure: string };
+type Balance = { product: Product; quantity: string };
+type Movement = { id: string; type: "RECEIPT" | "DISPATCH"; quantity: string; reference: string | null; note: string | null; createdAt: string; product: { name: string; sku: string }; actorName: string };
+type Warehouse = { id: string; code: string; name: string; status: string; lotCount: number; balances: Balance[]; movements: Movement[] };
+
+export function WarehouseWorkspace({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
+  const endpoint = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/warehouses`, [organizationSlug, branchId]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [type, setType] = useState<"RECEIPT" | "DISPATCH">("RECEIPT");
+  const [productId, setProductId] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [lotCode, setLotCode] = useState("");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [unitCost, setUnitCost] = useState("");
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const response = await fetch(endpoint, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load warehouses");
+      setProducts(data.products || []);
+      setWarehouses(data.warehouses || []);
+      setSelectedId(current => data.warehouses?.some((w: Warehouse) => w.id === current) ? current : data.warehouses?.[0]?.id || "");
+      setProductId(current => current && data.products?.some((p: Product) => p.id === current) ? current : data.products?.[0]?.id || "");
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load warehouses"); }
+    finally { setLoading(false); }
+  }, [endpoint]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+
+  const selected = warehouses.find(w => w.id === selectedId);
+  const selectedProduct = products.find(p => p.id === productId);
+  const totalItems = selected?.balances.length ?? 0;
+
+  async function createWarehouse(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, code }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Warehouse could not be created");
+      setName(""); setCode(""); setNotice("Warehouse created."); await load(); setSelectedId(data.warehouse.id);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Warehouse could not be created"); }
+    finally { setSaving(false); }
+  }
+
+  async function recordMovement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!selected) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${endpoint}/${encodeURIComponent(selected.id)}/movements`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        type, productId, quantity, idempotencyKey: crypto.randomUUID(),
+        ...(type === "RECEIPT" ? { lotCode, ...(expiryDate ? { expiryDate } : {}), ...(unitCost ? { unitCost } : {}) } : {}),
+        ...(reference ? { reference } : {}), ...(note ? { note } : {}),
+      }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Warehouse movement could not be recorded");
+      setNotice(type === "RECEIPT" ? "Receipt recorded. Stock is now held in the warehouse." : "Dispatch recorded. Stock has been added to this branch's inventory.");
+      setQuantity(""); setLotCode(""); setExpiryDate(""); setUnitCost(""); setReference(""); setNote("");
+      await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Warehouse movement could not be recorded"); }
+    finally { setSaving(false); }
+  }
+
+  return <main className={styles.page}>
+    <header className={styles.header}>
+      <div><Link href="/" className={styles.back}>← Workspace overview</Link><p className={styles.eyebrow}>STORAGE & STOCK CUSTODY</p><h1>Warehouses</h1><p className={styles.subtitle}>Receive stock into dedicated warehouse custody, track lots and expiry, then dispatch stock into this branch’s live inventory.</p></div>
+    </header>
+    {error && <div className={styles.error} role="alert">{error}</div>}
+    {notice && <div className={styles.notice} role="status">{notice}</div>}
+    <section className={styles.metrics}>
+      <article><span>Warehouses</span><strong>{loading ? "—" : warehouses.length}</strong></article>
+      <article><span>Products stocked</span><strong>{loading ? "—" : totalItems}</strong><small>Selected warehouse</small></article>
+      <article><span>Lot records</span><strong>{loading ? "—" : selected?.lotCount ?? 0}</strong><small>Selected warehouse</small></article>
+    </section>
+    <section className={styles.panel}>
+      <div className={styles.heading}><div><p className={styles.eyebrow}>WAREHOUSE DIRECTORY</p><h2>Create a storage location</h2></div></div>
+      <form className={styles.createForm} onSubmit={createWarehouse}>
+        <label>Warehouse name<input required minLength={2} maxLength={100} value={name} onChange={e => setName(e.target.value)} placeholder="Main storage" /></label>
+        <label>Unique code<input required minLength={2} maxLength={20} value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="WH-MAIN" /></label>
+        <button className={styles.primary} disabled={saving}>{saving ? "Saving…" : "Create warehouse"}</button>
+      </form>
+      {loading ? <p className={styles.empty}>Loading warehouses…</p> : warehouses.length === 0 ? <p className={styles.empty}>No warehouse has been created for this branch yet.</p> :
+        <div className={styles.directory}>{warehouses.map(w => <button type="button" key={w.id} onClick={() => setSelectedId(w.id)} className={selectedId === w.id ? styles.selected : styles.warehouseCard}>
+          <span><strong>{w.name}</strong><small>{w.code} · {w.status.toLowerCase()}</small></span><b>{w.balances.length} products</b>
+        </button>)}</div>}
+    </section>
+    {selected && <section className={styles.panel}>
+      <div className={styles.heading}><div><p className={styles.eyebrow}>STOCK CUSTODY</p><h2>{selected.name} <small>{selected.code}</small></h2></div></div>
+      <form className={styles.movementForm} onSubmit={recordMovement}>
+        <div className={styles.fields}>
+          <label>Movement *<select value={type} onChange={e => setType(e.target.value as "RECEIPT" | "DISPATCH")}><option value="RECEIPT">Receive into warehouse</option><option value="DISPATCH">Dispatch to branch inventory</option></select></label>
+          <label>Product *<select required value={productId} onChange={e => setProductId(e.target.value)}>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
+          <label>Quantity *<input required type="number" min="0.001" step={selectedProduct ? 1 / (10 ** selectedProduct.quantityScale) : "0.001"} value={quantity} onChange={e => setQuantity(e.target.value)} placeholder="Enter quantity" /></label>
+          {type === "RECEIPT" && <>
+            <label>Lot / batch code *<input required maxLength={80} value={lotCode} onChange={e => setLotCode(e.target.value)} placeholder="LOT-2026-001" /></label>
+            <label>Expiry date<input type="date" value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label>
+            <label>Unit cost<input type="number" min="0" step="0.01" value={unitCost} onChange={e => setUnitCost(e.target.value)} placeholder="Optional" /></label>
+          </>}
+          <label>Supplier / dispatch reference<input maxLength={100} value={reference} onChange={e => setReference(e.target.value)} placeholder="Delivery note or dispatch ref" /></label>
+        </div>
+        <label className={styles.note}>Notes<textarea rows={2} maxLength={500} value={note} onChange={e => setNote(e.target.value)} placeholder="Optional receiving or dispatch note" /></label>
+        <div className={styles.actions}><span>{type === "RECEIPT" ? "Requires purchasing.manage. Receipt lots remain separate from branch sale stock." : "Requires inventory.transfer. Dispatch adds stock to this branch and preserves lot expiry lineage."}</span><button className={styles.primary} disabled={saving || !productId || !quantity}>{saving ? "Recording…" : type === "RECEIPT" ? "Record receipt" : "Dispatch to branch"}</button></div>
+      </form>
+    </section>}
+    {selected && <section className={styles.panel}>
+      <div className={styles.heading}><div><p className={styles.eyebrow}>AVAILABLE WAREHOUSE STOCK</p><h2>Balances</h2></div><button className={styles.secondary} onClick={() => { setLoading(true); void load(); }} disabled={loading}>Refresh</button></div>
+      {selected.balances.length === 0 ? <p className={styles.empty}>This warehouse has no available stock balances.</p> : <div className={styles.tableWrap}><table><thead><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Available</th></tr></thead><tbody>{selected.balances.map(b => <tr key={b.product.id}><td>{b.product.name}</td><td>{b.product.sku}</td><td>{b.product.unitOfMeasure.replace(/_/g, " ")}</td><td><strong>{Number(b.quantity).toLocaleString(undefined, { maximumFractionDigits: 3 })}</strong></td></tr>)}</tbody></table></div>}
+    </section>}
+    {selected && <section className={styles.panel}>
+      <div className={styles.heading}><div><p className={styles.eyebrow}>AUDITABLE WAREHOUSE HISTORY</p><h2>Recent movements</h2></div></div>
+      {selected.movements.length === 0 ? <p className={styles.empty}>No warehouse movements recorded yet.</p> : <div className={styles.tableWrap}><table><thead><tr><th>Date</th><th>Product</th><th>Movement</th><th>Quantity</th><th>Reference</th><th>Recorded by</th></tr></thead><tbody>{selected.movements.map(m => <tr key={m.id}><td>{new Date(m.createdAt).toLocaleString()}</td><td>{m.product.name}<small>{m.product.sku}</small></td><td>{m.type === "RECEIPT" ? "Received" : "Dispatched"}</td><td>{m.quantity}</td><td>{m.reference || m.note || "—"}</td><td>{m.actorName}</td></tr>)}</tbody></table></div>}
+    </section>}
+    <p className={styles.footnote}>Warehouse balances are separate from branch sale stock. Dispatch is transactional: warehouse lots are consumed FEFO, branch inventory and lots are increased together, and an audit event is written. Expired warehouse lots cannot be dispatched.</p>
+  </main>;
+}
