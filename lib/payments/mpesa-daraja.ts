@@ -117,6 +117,7 @@ export function serializeMpesaConfiguration(configuration: {
 }
 
 export function decimalToWholeKes(value: Prisma.Decimal) {
-  if (!value.isInteger() || !value.isPositive() || value.gt(250000)) return null;
-  return value.toNumber();
+  const amount = value.toNumber();
+  if (!value.isInteger() || !value.isPositive() || !Number.isSafeInteger(amount)) return null;
+  return amount;
 }
