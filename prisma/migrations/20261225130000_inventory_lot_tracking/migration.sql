@@ -81,7 +81,7 @@ WHERE ib."quantity" > 0;
 
 -- Prevent a lot from claiming a purchase order, order line, or supplier from another tenant.
 CREATE OR REPLACE FUNCTION barkalmo_guard_inventory_lot_origin()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE order_row RECORD; line_row RECORD; supplier_org TEXT;
 BEGIN
   IF NEW."purchaseOrderId" IS NOT NULL THEN
@@ -106,7 +106,7 @@ BEGIN
     END IF;
   END IF;
   RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER "InventoryLot_origin_guard"
 BEFORE INSERT OR UPDATE OF "organizationId", "branchId", "productId", "purchaseOrderId", "purchaseOrderLineId", "supplierId"
 ON "InventoryLot" FOR EACH ROW EXECUTE FUNCTION barkalmo_guard_inventory_lot_origin();
