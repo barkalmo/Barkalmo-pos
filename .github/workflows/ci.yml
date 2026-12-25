@@ -5,7 +5,7 @@ on:
   push:
     branches: [feature/lot-expiry-tracking, feature/warehouse-transfers-stocktaking]
   pull_request:
-    branches: [main, feature/lot-expiry-tracking]
+    branches: [main, feature/lot-expiry-tracking, 'feature/branch-reorder-monitoring']
 
 concurrency:
   group: barkalmo-ci-${{ github.event.pull_request.number || github.ref }}
