@@ -57,8 +57,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         tx.warehouseLot.groupBy({ by: ["productId"], where: { organizationId: actor.organizationId, warehouseId }, _sum: { remainingQuantity: true } }),
       ]);
       const totals = new Map(lotTotals.map(item => [item.productId, item._sum.remainingQuantity ?? new Prisma.Decimal(0)]));
-      for (const balance of balances) {
-        if (!balance.quantity.equals(totals.get(balance.productId) ?? new Prisma.Decimal(0))) {
+      const balanceByProduct = new Map(balances.map(item => [item.productId, item.quantity]));
+      for (const productId of new Set([...totals.keys(), ...balanceByProduct.keys()])) {
+        if (!(totals.get(productId) ?? new Prisma.Decimal(0)).equals(balanceByProduct.get(productId) ?? new Prisma.Decimal(0))) {
           throw new Error("Warehouse balances do not match the lot ledger. Reconcile before opening a stocktake.");
         }
       }
