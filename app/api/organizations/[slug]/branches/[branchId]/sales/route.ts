@@ -361,7 +361,6 @@ export async function POST(
     const promotionErrors: Record<string, string> = {
       PROMOTION_NOT_AVAILABLE: "This promotion code is invalid, inactive or outside its valid dates.",
       PROMOTION_NO_ELIGIBLE_ITEMS: "This promotion does not apply to any products in the sale.",
-      PROMOTION_NO_ELIGIBLE_ITEMS: "This promotion does not apply to any products in the sale.",
       PROMOTION_MINIMUM_NOT_MET: "The sale does not meet this promotion's minimum subtotal.",
       PROMOTION_USAGE_LIMIT_REACHED: "This promotion has reached its redemption limit.",
       PROMOTION_DISCOUNT_EXCEEDS_SALE: "This promotion would make the sale total zero. Choose a smaller discount.",
