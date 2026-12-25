@@ -72,7 +72,7 @@ export default function SignInPage() {
               {busy ? "Signing in…" : "Sign in"} <span aria-hidden="true">→</span>
             </button>
           </form>
-          <p className="auth-support">Need access? Contact your organization administrator.</p>
+          <p className="auth-support">Testing a new workspace? <Link href="/get-started">Create an account without email confirmation</Link>.</p>
           <p className="auth-security"><span>●</span> Secure organization sign-in</p>
         </div>
       </section>
