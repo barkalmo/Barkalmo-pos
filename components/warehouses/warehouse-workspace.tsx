@@ -9,11 +9,13 @@ type Product = { id: string; name: string; sku: string; quantityScale: number; u
 type Balance = { product: Product; quantity: string };
 type Movement = { id: string; type: "RECEIPT" | "DISPATCH"; quantity: string; reference: string | null; note: string | null; createdAt: string; product: { name: string; sku: string }; actorName: string };
 type Warehouse = { id: string; code: string; name: string; status: string; lotCount: number; balances: Balance[]; movements: Movement[] };
+type DestinationWarehouse = { id: string; branchId: string; code: string; name: string; branch: { name: string; code: string } };
 
 export function WarehouseWorkspace({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
   const endpoint = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/warehouses`, [organizationSlug, branchId]);
   const [products, setProducts] = useState<Product[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [destinationWarehouses, setDestinationWarehouses] = useState<DestinationWarehouse[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -38,11 +40,16 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
   const load = useCallback(async () => {
     setError("");
     try {
-      const response = await fetch(endpoint, { cache: "no-store" });
+      const [response, destinationsResponse] = await Promise.all([
+        fetch(endpoint, { cache: "no-store" }),
+        fetch(`${endpoint}/destinations`, { cache: "no-store" }),
+      ]);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load warehouses");
+      const destinationsData = destinationsResponse.ok ? await destinationsResponse.json() : { warehouses: [] };
       setProducts(data.products || []);
       setWarehouses(data.warehouses || []);
+      setDestinationWarehouses(destinationsData.warehouses || []);
       setSelectedId(current => data.warehouses?.some((w: Warehouse) => w.id === current) ? current : data.warehouses?.[0]?.id || "");
       setProductId(current => current && data.products?.some((p: Product) => p.id === current) ? current : data.products?.[0]?.id || "");
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load warehouses"); }
@@ -53,7 +60,7 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
   const selected = warehouses.find(w => w.id === selectedId);
   const selectedProduct = products.find(p => p.id === productId);
   const totalItems = selected?.balances.length ?? 0;
-  const transferDestinations = warehouses.filter(w => w.id !== selectedId && w.status === "ACTIVE");
+  const transferDestinations = destinationWarehouses.filter(w => w.id !== selectedId);
   const transferProduct = products.find(p => p.id === transferProductId);
 
   async function createWarehouse(event: FormEvent<HTMLFormElement>) {
@@ -158,9 +165,9 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
     </section>}
     {selected && <section className={styles.panel}>
       <div className={styles.heading}><div><p className={styles.eyebrow}>INTERNAL STOCK MOVEMENT</p><h2>Transfer to another warehouse</h2></div></div>
-      {transferDestinations.length === 0 ? <p className={styles.empty}>Create another active warehouse in this branch to enable an internal transfer here. Transfers are permission-controlled and preserve lot lineage.</p> : <form className={styles.movementForm} onSubmit={transferStock}>
+      {transferDestinations.length === 0 ? <p className={styles.empty}>No other active warehouse is available in your assigned branches. Transfers are permission-controlled and preserve lot lineage.</p> : <form className={styles.movementForm} onSubmit={transferStock}>
         <div className={styles.fields}>
-          <label>Destination warehouse *<select required value={destinationWarehouseId} onChange={e => setDestinationWarehouseId(e.target.value)}><option value="">Choose destination</option>{transferDestinations.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>
+          <label>Destination warehouse *<select required value={destinationWarehouseId} onChange={e => setDestinationWarehouseId(e.target.value)}><option value="">Choose destination</option>{transferDestinations.map(w => <option key={w.id} value={w.id}>{w.branch.name} ({w.branch.code}) · {w.name} ({w.code})</option>)}</select></label>
           <label>Product *<select required value={transferProductId} onChange={e => setTransferProductId(e.target.value)}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
           <label>Quantity *<input required type="number" min="0.001" step={transferProduct ? 1 / (10 ** transferProduct.quantityScale) : "0.001"} value={transferQuantity} onChange={e => setTransferQuantity(e.target.value)} placeholder="Enter quantity" /></label>
           <label>Transfer reference<input maxLength={100} value={transferReference} onChange={e => setTransferReference(e.target.value)} placeholder="Optional transfer note / ref" /></label>
