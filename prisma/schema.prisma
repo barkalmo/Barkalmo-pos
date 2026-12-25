@@ -46,6 +46,7 @@ enum OnlineStockReservationStatus {
 enum OnlineOrderPaymentStatus {
   PENDING
   PAID_VERIFIED
+  PARTIALLY_REFUNDED
   FAILED
   REFUNDED
 }
@@ -155,6 +156,7 @@ model User {
   cashierShifts CashierShift[] @relation("CashierShiftCashier")
   closedCashierShifts CashierShift[] @relation("CashierShiftClosedBy")
   processedSaleReturns SaleReturn[] @relation("SaleReturnProcessor")
+  processedOnlineOrderRefunds OnlineOrderRefund[] @relation("OnlineOrderRefundProcessor")
   cashierCashMovements CashMovement[] @relation("CashMovementActor")
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
@@ -213,6 +215,7 @@ model Organization {
   promotions Promotion[]
   promotionRedemptions PromotionRedemption[]
   onlineOrders OnlineOrder[]
+  onlineOrderRefunds OnlineOrderRefund[]
   onlineStockReservations OnlineStockReservation[]
   financeEntries FinanceEntry[]
   saleReturns SaleReturn[]
@@ -1033,6 +1036,7 @@ model OnlineOrder {
   branch           Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
   lines            OnlineOrderLine[]
   stockReservations OnlineStockReservation[]
+  refunds OnlineOrderRefund[]
   paymentStatus    OnlineOrderPaymentStatus @default(PENDING)
   paymentReference String?
   paymentVerifiedAt DateTime?
@@ -1041,6 +1045,26 @@ model OnlineOrder {
   @@unique([organizationId, id])
   @@index([organizationId, branchId, status, createdAt])
   @@index([customerPhone, createdAt])
+}
+
+model OnlineOrderRefund {
+  id               String   @id @default(cuid())
+  organizationId   String
+  branchId         String
+  orderId          String
+  processedById    String
+  amount           Decimal  @db.Decimal(18, 2)
+  providerReference String  @db.VarChar(120)
+  reason           String   @db.VarChar(500)
+  idempotencyKey   String   @db.VarChar(120)
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch           Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  order            OnlineOrder @relation(fields: [organizationId, orderId], references: [organizationId, id], onDelete: Restrict)
+  processedBy      User @relation("OnlineOrderRefundProcessor", fields: [processedById], references: [id], onDelete: Restrict)
+  createdAt        DateTime @default(now())
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, branchId, orderId, createdAt])
+  @@index([processedById, createdAt])
 }
 
 model OnlineStockReservation {
