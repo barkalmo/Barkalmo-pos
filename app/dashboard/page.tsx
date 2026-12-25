@@ -92,7 +92,7 @@ export default function Home() {
           </section>
 
           <section className="modules-section">
-            <div className="section-title-row"><div><span className="eyebrow">BUILT FOR EVERYDAY BUSINESS</span><h2>Explore your workspace</h2><p>Everything you need to run and grow your business.</p></div><span className="module-count">10 MODULES</span></div>
+            <div className="section-title-row"><div><span className="eyebrow">BUILT FOR EVERYDAY BUSINESS</span><h2>Explore your workspace</h2><p>Everything you need to run and grow your business.</p></div><span className="module-count">{WORKSPACE_MODULES.length} MODULES</span></div>
             <div className="module-grid">
               {WORKSPACE_MODULES.map((item) => (
                 <a className="module-card" href={`/workspace/${item.slug}`} key={item.slug}>
