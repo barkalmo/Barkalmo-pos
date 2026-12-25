@@ -131,13 +131,41 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             data: { quantity: { decrement: reservation.quantity } },
           });
           if (changed.count !== 1) throw new Error("ONLINE_ORDER_STOCK_UNAVAILABLE");
-          await tx.inventoryMovement.create({ data: {
+          const movement = await tx.inventoryMovement.create({ data: {
             organizationId: actor.organizationId, branchId: actor.branchId, productId: reservation.productId,
             actorUserId: actor.userId, type: "SALE", quantity: reservation.quantity.neg(),
             referenceType: "ONLINE_ORDER", referenceId: current.id,
             idempotencyKey: "online-order:" + current.id + ":" + reservation.productId,
             note: "Online order fulfilment",
-          } });
+          }, select: { id: true } });
+          const todayUtc = new Date();
+          todayUtc.setUTCHours(0, 0, 0, 0);
+          const lots = await tx.inventoryLot.findMany({
+            where: {
+              organizationId: actor.organizationId, branchId: actor.branchId, productId: reservation.productId,
+              remainingQuantity: { gt: 0 },
+              OR: [{ expiryDate: null }, { expiryDate: { gte: todayUtc } }],
+            },
+            orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }, { receivedAt: "asc" }, { id: "asc" }],
+            select: { id: true, remainingQuantity: true },
+          });
+          let outstanding = reservation.quantity;
+          const allocations: { lotId: string; quantity: Prisma.Decimal }[] = [];
+          for (const lot of lots) {
+            if (!outstanding.isPositive()) break;
+            const take = Prisma.Decimal.min(outstanding, lot.remainingQuantity);
+            const reserved = await tx.inventoryLot.updateMany({
+              where: { id: lot.id, remainingQuantity: { gte: take } },
+              data: { remainingQuantity: { decrement: take } },
+            });
+            if (reserved.count !== 1) throw new Error("ONLINE_ORDER_STOCK_UNAVAILABLE");
+            allocations.push({ lotId: lot.id, quantity: take });
+            outstanding = outstanding.minus(take);
+          }
+          if (outstanding.isPositive()) throw new Error("ONLINE_ORDER_STOCK_UNAVAILABLE");
+          await tx.inventoryLotAllocation.createMany({
+            data: allocations.map(allocation => ({ lotId: allocation.lotId, quantity: allocation.quantity, inventoryMovementId: movement.id })),
+          });
           await tx.onlineStockReservation.update({ where: { id: reservation.id }, data: { status: "CONSUMED", consumedAt: new Date() } });
         }
       }
