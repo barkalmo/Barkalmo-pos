@@ -144,7 +144,7 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
       {transferDestinations.length === 0 ? <p className={styles.empty}>Create another active warehouse in this branch to enable an internal transfer here. Transfers are permission-controlled and preserve lot lineage.</p> : <form className={styles.movementForm} onSubmit={transferStock}>
         <div className={styles.fields}>
           <label>Destination warehouse *<select required value={destinationWarehouseId} onChange={e => setDestinationWarehouseId(e.target.value)}><option value="">Choose destination</option>{transferDestinations.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>
-          <label>Product *<select required value={transferProductId} onChange={e => setTransferProductId(e.target.value)}>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
+          <label>Product *<select required value={transferProductId} onChange={e => setTransferProductId(e.target.value)}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
           <label>Quantity *<input required type="number" min="0.001" step={transferProduct ? 1 / (10 ** transferProduct.quantityScale) : "0.001"} value={transferQuantity} onChange={e => setTransferQuantity(e.target.value)} placeholder="Enter quantity" /></label>
           <label>Transfer reference<input maxLength={100} value={transferReference} onChange={e => setTransferReference(e.target.value)} placeholder="Optional transfer note / ref" /></label>
         </div>
