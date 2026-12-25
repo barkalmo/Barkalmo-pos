@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import styles from "./operations.module.css";
 
 type Employee={membershipId:string;user:{displayName:string;email:string}};
@@ -22,7 +22,7 @@ export function ConsolidatedOperations({organizationSlug,branchId,module}:{organ
  if(module==="accounting")return <Accounting {...{request,busy,error,notice,run}}/>;
  return <Devices {...{request,busy,error,notice,run}}/>;
 }
-function Shell({title,sub,error,notice,children}:{title:string;sub:string;error:string;notice:string;children:React.ReactNode}){return <main className={styles.page}><header className={styles.head}><div><div className={styles.eyebrow}>BARKALMO CLOUD POS · OPERATIONS</div><h1>{title}</h1><p className={styles.sub}>{sub}</p></div><span className={styles.status}>BRANCH WORKSPACE</span></header>{error&&<div className={styles.error} role="alert">{error}</div>}{notice&&<div className={styles.notice} role="status">{notice}</div>}{children}</main>}
+function Shell({title,sub,error,notice,children}:{title:string;sub:string;error:string;notice:string;children:ReactNode}){return <main className={styles.page}><header className={styles.head}><div><div className={styles.eyebrow}>BARKALMO CLOUD POS · OPERATIONS</div><h1>{title}</h1><p className={styles.sub}>{sub}</p></div><span className={styles.status}>BRANCH WORKSPACE</span></header>{error&&<div className={styles.error} role="alert">{error}</div>}{notice&&<div className={styles.notice} role="status">{notice}</div>}{children}</main>}
 function HR(p:any){
  const [leave,setLeave]=useState<Leave[]>([]),[policies,setPolicies]=useState<any[]>([]),[approved,setApproved]=useState<any[]>([]);
  const [membershipId,setMembershipId]=useState(""),[leaveType,setLeaveType]=useState("ANNUAL"),[startDate,setStartDate]=useState(""),[endDate,setEndDate]=useState(""),[reason,setReason]=useState("");
