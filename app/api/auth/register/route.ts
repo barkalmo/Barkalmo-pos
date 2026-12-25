@@ -8,14 +8,6 @@ import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-const OWNER_EXTRA_PERMISSIONS = [
-  ["employees.invite", "Invite employees to the organisation."],
-  ["employees.roles.assign", "Assign and remove organisation employee roles."],
-  ["promotions.read", "View organisation promotions and offers."],
-  ["online_orders.read", "View customer online orders for an organisation branch."],
-  ["online_orders.manage", "Update customer online order fulfilment status."],
-] as const;
-
 function slugify(value: string) {
   return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
@@ -111,7 +103,7 @@ export async function POST(request: NextRequest) {
         select: { id: true, name: true },
       });
 
-      const permissions = await Promise.all([...PERMISSION_CATALOG, ...OWNER_EXTRA_PERMISSIONS].map(([code, description]) =>
+      const permissions = await Promise.all(PERMISSION_CATALOG.map(([code, description]) =>
         tx.permission.upsert({
           where: { code },
           create: { code, description },

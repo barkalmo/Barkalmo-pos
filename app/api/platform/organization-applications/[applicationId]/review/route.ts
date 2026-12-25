@@ -2,25 +2,10 @@ import { randomBytes, createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicRequestOrigin, isSameRequestOrigin } from "@/lib/security/request-origin";
 import { requirePlatformAdmin, PlatformAdminError } from "@/lib/auth/platform-admin";
+import { PERMISSION_CATALOG } from "@/lib/domain/permission-catalog";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
-const OWNER_PERMISSIONS = [
-  ["employees.read", "View employees assigned to the organisation branch."],
-  ["employees.invite", "Invite employees to the organisation."],
-  ["employees.roles.assign", "Assign and remove organisation employee roles."],
-  ["products.read", "View the organisation product catalogue."],
-  ["products.manage", "Create and update products and product codes."],
-  ["inventory.movement.create", "Record permitted inventory movements."],
-  ["customers.read", "View organization customer records."],
-  ["customers.manage", "Manage customer profiles and loyalty settings."],
-  ["promotions.read", "View organization promotions and offers."],
-  ["promotions.manage", "Create, edit and activate organization promotions."],
-  ["online_orders.read", "View customer online orders for an organization branch."],
-  ["online_orders.manage", "Update customer online order fulfilment status."],
-  ["purchasing.read", "View suppliers and purchase orders."],
-  ["purchasing.manage", "Manage suppliers, purchase orders and goods receiving."],
-] as const;
 
 export async function POST(
   request: NextRequest,
@@ -79,7 +64,7 @@ export async function POST(
         data: { organizationId: organization.id, name: application.firstBranchName, code: "MAIN", status: "ACTIVE" },
         select: { id: true, name: true },
       });
-      const permissions = await Promise.all(OWNER_PERMISSIONS.map(([code, description]) =>
+      const permissions = await Promise.all(PERMISSION_CATALOG.map(([code, description]) =>
         tx.permission.upsert({ where: { code }, create: { code, description }, update: { description }, select: { id: true } }),
       ));
       const ownerRole = await tx.role.create({
