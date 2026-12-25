@@ -1,5 +1,6 @@
 import { randomBytes, createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getPublicRequestOrigin, isSameRequestOrigin } from "@/lib/security/request-origin";
 import { requirePlatformAdmin, PlatformAdminError } from "@/lib/auth/platform-admin";
 import { prisma } from "@/lib/prisma";
 
@@ -31,16 +32,7 @@ export async function POST(
     if (error instanceof PlatformAdminError) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json({ error: "Unable to verify platform access." }, { status: 500 });
   }
-  const origin = request.headers.get("origin");
-  if (origin) {
-    try {
-      if (new URL(origin).origin !== request.nextUrl.origin) {
-        return NextResponse.json({ error: "Request origin not allowed." }, { status: 403 });
-      }
-    } catch {
-      return NextResponse.json({ error: "Request origin not allowed." }, { status: 403 });
-    }
-  }
+  if (!isSameRequestOrigin(request)) return NextResponse.json({ error: "Request origin not allowed." }, { status: 403 });
   const { applicationId } = await params;
   let body: unknown;
   try { body = await request.json(); }
@@ -160,7 +152,7 @@ export async function POST(
     }, { isolationLevel: "Serializable" });
 
     const inviteUrl = result.invitationUrl
-      ? new URL(`/accept-invitation?token=${encodeURIComponent(token)}`, request.nextUrl.origin).toString()
+      ? new URL(`/accept-invitation?token=${encodeURIComponent(token)}`, getPublicRequestOrigin(request)).toString()
       : null;
     return NextResponse.json({
       reviewed: true, status: "APPROVED",
