@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PaymentMethod, Prisma, PromotionDiscountType } from "@/generated/prisma/client";
+import { PaymentMethod, Prisma, PromotionDiscountType, SaleStatus } from "@/generated/prisma/client";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
@@ -28,12 +28,17 @@ export async function GET(
   const { slug, branchId } = await params;
   const from = request.nextUrl.searchParams.get("from");
   const to = request.nextUrl.searchParams.get("to");
+  const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  const rawStatus = request.nextUrl.searchParams.get("status") ?? "ALL";
   const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
   const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
   if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
     return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
   }
   const pageSize = 50;
+  if (rawStatus !== "ALL" && !Object.values(SaleStatus).includes(rawStatus as SaleStatus)) {
+    return NextResponse.json({ error: "Choose a valid sale status." }, { status: 400 });
+  }
   const datePattern = /^\d{4}-\d{2}-\d{2}$/;
   if ((from && !datePattern.test(from)) || (to && !datePattern.test(to))) {
     return NextResponse.json({ error: "Date filters must use YYYY-MM-DD." }, { status: 400 });
@@ -51,6 +56,15 @@ export async function GET(
     if (!hasPermission(actor.permissions, "sales.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const where: Prisma.SaleWhereInput = {
       branchId: actor.branchId,
+      ...(rawStatus !== "ALL" ? { status: rawStatus as SaleStatus } : {}),
+      ...(search ? { OR: [
+        { receiptNo: { contains: search, mode: "insensitive" } },
+        { customer: { is: { displayName: { contains: search, mode: "insensitive" } } } },
+        { customer: { is: { customerCode: { contains: search, mode: "insensitive" } } } },
+        { lines: { some: { product: { is: { name: { contains: search, mode: "insensitive" } } } } } },
+        { lines: { some: { product: { is: { sku: { contains: search, mode: "insensitive" } } } } } },
+        { payments: { some: { reference: { contains: search, mode: "insensitive" } } } },
+      ] } : {}),
       ...(fromDate || toDate ? {
         createdAt: {
           ...(fromDate ? { gte: fromDate } : {}),
@@ -58,7 +72,7 @@ export async function GET(
         },
       } : {}),
     };
-    const [sales, total] = await Promise.all([
+    const [sales, total, amountSummary, itemSummary] = await Promise.all([
       prisma.sale.findMany({
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -76,6 +90,8 @@ export async function GET(
       },
       }),
       prisma.sale.count({ where }),
+      prisma.sale.aggregate({ where, _sum: { grandTotal: true } }),
+      prisma.saleLine.aggregate({ where: { sale: where }, _sum: { quantity: true } }),
     ]);
     return NextResponse.json({ sales: sales.map((sale) => ({
       ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
@@ -89,7 +105,10 @@ export async function GET(
         })),
       })),
       payments: sale.payments.map((payment) => ({ ...payment, amount: payment.amount.toString() })),
-    })), page, pageSize, total, hasMore: page * pageSize < total });
+    })), page, pageSize, total, hasMore: page * pageSize < total, summary: {
+      amount: (amountSummary._sum.grandTotal ?? new Prisma.Decimal(0)).toString(),
+      items: (itemSummary._sum.quantity ?? new Prisma.Decimal(0)).toString(),
+    } });
   } catch (error) { return errorResponse(error, "Unable to load sales history"); }
 }
 
