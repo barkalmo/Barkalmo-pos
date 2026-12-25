@@ -217,7 +217,7 @@ export function SalesWorkspace({ organizationSlug, branchId }: { organizationSlu
                 })}
                 <label className={styles.returnWide}>Reason<input value={returnReason} onChange={event => setReturnReason(event.target.value)} required minLength={3} maxLength={500} placeholder="Reason for the return" /></label>
                 <label>Refund method<select value={refundMethod} onChange={event => setRefundMethod(event.target.value)}><option value="CASH">Cash</option><option value="CARD">Card</option><option value="MOBILE_MONEY">Mobile money</option><option value="BANK_TRANSFER">Bank transfer</option></select></label>
-                <label>Refund reference<input value={refundReference} onChange={event => setRefundReference(event.target.value)} maxLength={120} placeholder="Optional transaction reference" /></label>
+                <label>Refund reference<input value={refundReference} onChange={event => setRefundReference(event.target.value)} maxLength={120} required={refundMethod !== "CASH"} placeholder="Optional transaction reference" /></label>
                 {returnError && <p className={styles.returnError} role="alert">{returnError}</p>}
                 {returnSuccess && <p className={styles.returnSuccess} role="status">{returnSuccess}</p>}
                 <button className={styles.returnSubmit} type="submit" disabled={returning}>{returning ? "Processing return…" : "Record return & refund"}</button>
