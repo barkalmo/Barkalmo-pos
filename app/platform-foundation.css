@@ -193,3 +193,11 @@ a { text-underline-offset: 3px; }
 .org-admin-setting-meta strong { display:block; margin-top:5px; color:var(--bk-ink); }
 .org-admin-save-button { justify-self:start; min-height:39px; padding:0 16px; border:0; border-radius:9px; background:var(--bk-forest); color:#fff; font:700 11px var(--font-body); cursor:pointer; }
 .org-admin-save-button:disabled { opacity:.5; cursor:not-allowed; }
+
+.org-admin-audit-full article { align-items:flex-start; }
+.org-admin-audit-detail { min-width:0; flex:1; }
+.org-admin-audit-detail details { margin-top:8px; color:var(--bk-muted); font-size:10px; }
+.org-admin-audit-detail summary { cursor:pointer; font-weight:700; }
+.org-admin-audit-detail pre { overflow:auto; max-height:220px; margin-top:7px; padding:10px; border-radius:8px; background:#f4f6f3; color:#3c5143; font-size:9px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.org-admin-audit-full time { white-space:nowrap; }
+@media(max-width:600px) { .org-admin-audit-full article { flex-wrap:wrap; } .org-admin-audit-full time { margin-left:20px; } }
