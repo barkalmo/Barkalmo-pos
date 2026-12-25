@@ -82,7 +82,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await tx.auditEvent.create({ data: {
         organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
         action: "finance.entry.created", entityType: "FinanceEntry", entityId: entry.id,
-        metadata: { type, category, amount: value.toString(), paymentMethod, entryDate: dateText },
+        metadata: { type, category, amount: value.toString(), paymentMethod: paymentMethod as string, entryDate: dateText },
       } });
       return entry;
     });
