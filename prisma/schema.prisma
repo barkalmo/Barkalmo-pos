@@ -129,6 +129,7 @@ model User {
   stockMovements InventoryMovement[] @relation("InventoryMovementActor")
   createdInventoryCounts InventoryCountSession[] @relation("InventoryCountCreator")
   approvedInventoryCounts InventoryCountSession[] @relation("InventoryCountApprover")
+  inventoryTransfers InventoryTransfer[]
   sessions      AuthSession[]
   sentEmployeeInvitations EmployeeInvitation[] @relation("EmployeeInvitationSender")
   platformAdminGrant PlatformAdminGrant?
@@ -181,6 +182,7 @@ model Organization {
   inventoryReorderRules InventoryReorderRule[]
   inventoryLots InventoryLot[]
   inventoryCounts InventoryCountSession[]
+  inventoryTransfers InventoryTransfer[]
   suppliers           Supplier[]
   purchaseOrders      PurchaseOrder[]
   customers Customer[]
@@ -284,6 +286,8 @@ model Branch {
   inventory          InventoryBalance[]
   inventoryLots      InventoryLot[]
   inventoryCounts    InventoryCountSession[]
+  outgoingInventoryTransfers InventoryTransfer[] @relation("InventoryTransferSource")
+  incomingInventoryTransfers InventoryTransfer[] @relation("InventoryTransferDestination")
   reorderRules       InventoryReorderRule[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
@@ -316,6 +320,7 @@ model Product {
   inventory       InventoryBalance[]
   inventoryLots    InventoryLot[]
   inventoryCountLines InventoryCountLine[]
+  inventoryTransfers InventoryTransfer[]
   reorderRules    InventoryReorderRule[]
   inventoryMoves  InventoryMovement[]
   saleLines       SaleLine[]
@@ -401,6 +406,30 @@ model InventoryMovement {
 
 
 
+
+model InventoryTransfer {
+  id                 String @id @default(cuid())
+  organizationId     String
+  reference          String
+  sourceBranchId     String
+  destinationBranchId String
+  productId          String
+  quantity           Decimal @db.Decimal(18,3)
+  note               String?
+  actorUserId        String
+  completedAt        DateTime @default(now())
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sourceBranch       Branch @relation("InventoryTransferSource", fields: [organizationId, sourceBranchId], references: [organizationId, id], onDelete: Restrict)
+  destinationBranch  Branch @relation("InventoryTransferDestination", fields: [organizationId, destinationBranchId], references: [organizationId, id], onDelete: Restrict)
+  product            Product @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  actor              User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  createdAt          DateTime @default(now())
+  @@unique([organizationId, reference])
+  @@index([organizationId, sourceBranchId, completedAt])
+  @@index([organizationId, destinationBranchId, completedAt])
+  @@index([organizationId, productId, completedAt])
+}
+
 model InventoryCountSession {
   id             String @id @default(cuid())
   organizationId String
@@ -450,6 +479,7 @@ model InventoryLot {
   purchaseOrderLineId String?
   supplierId          String?
   lotCode             String
+  sourceLotCode       String?
   manufactureDate     DateTime?
   expiryDate          DateTime?
   receivedQuantity    Decimal  @db.Decimal(18, 3)
