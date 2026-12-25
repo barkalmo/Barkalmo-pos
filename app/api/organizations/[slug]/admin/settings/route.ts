@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
+import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
 
@@ -10,8 +11,9 @@ async function getActor(slug: string) {
   if (!session) return { error: NextResponse.json({ error: "Authentication required" }, { status: 401 }) };
   const organization = await prisma.organization.findFirst({ where: { slug, status: "ACTIVE" }, select: { id: true, name: true, slug: true, status: true, createdAt: true, updatedAt: true } });
   if (!organization) return { error: NextResponse.json({ error: "Organisation not found" }, { status: 404 }) };
+  const platformAdmin = await hasActivePlatformAdminGrant(session.user.id);
   const now = new Date();
-  const membership = await prisma.membership.findFirst({
+  const membership = platformAdmin ? null : await prisma.membership.findFirst({
     where: { organizationId: organization.id, userId: session.user.id, status: "ACTIVE", startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     include: {
       roles: {
@@ -27,10 +29,10 @@ async function getActor(slug: string) {
       },
     },
   });
-  if (!membership || membership.roles.some(({ role }) => role.organizationId !== organization.id)) {
+  if ((!membership && !platformAdmin) || membership?.roles.some(({ role }) => role.organizationId !== organization.id)) {
     return { error: NextResponse.json({ error: "Active organisation membership required" }, { status: 403 }) };
   }
-  const permissions = membership.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code));
+  const permissions = platformAdmin ? ["*"] : (membership?.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code)) ?? []);
   return { session, organization, permissions };
 }
 
