@@ -9,7 +9,7 @@ import { WarehouseStocktakeWorkspace } from "./warehouse-stocktake-workspace";
 type Product = { id: string; name: string; sku: string; quantityScale: number; unitOfMeasure: string };
 type Balance = { product: Product; quantity: string };
 type WarehouseLot = { id: string; lotCode: string; sourceLotCode: string | null; purchaseOrderId: string | null; purchaseOrderLineId: string | null; expiryDate: string | null; receivedQuantity: string; remainingQuantity: string; unitCost: string | null; receivedAt: string; product: { id: string; name: string; sku: string; unitOfMeasure: string } };
-type Movement = { id: string; type: "RECEIPT" | "DISPATCH"; quantity: string; reference: string | null; note: string | null; createdAt: string; product: { name: string; sku: string }; actorName: string };
+type Movement = { id: string; type: "RECEIPT" | "DISPATCH" | "COUNT_VARIANCE"; quantity: string; reference: string | null; note: string | null; createdAt: string; product: { name: string; sku: string }; actorName: string };
 type Warehouse = { id: string; code: string; name: string; status: string; lotCount: number; balances: Balance[]; lots: WarehouseLot[]; movements: Movement[] };
 type DestinationWarehouse = { id: string; branchId: string; code: string; name: string; branch: { name: string; code: string } };
 
@@ -198,7 +198,7 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
     </section>}
     {selected && <section className={styles.panel}>
       <div className={styles.heading}><div><p className={styles.eyebrow}>AUDITABLE WAREHOUSE HISTORY</p><h2>Recent movements</h2></div></div>
-      {selected.movements.length === 0 ? <p className={styles.empty}>No warehouse movements recorded yet.</p> : <div className={styles.tableWrap}><table><thead><tr><th>Date</th><th>Product</th><th>Movement</th><th>Quantity</th><th>Reference</th><th>Recorded by</th></tr></thead><tbody>{selected.movements.map(m => <tr key={m.id}><td>{new Date(m.createdAt).toLocaleString()}</td><td>{m.product.name}<small>{m.product.sku}</small></td><td>{m.type === "RECEIPT" ? "Received" : "Dispatched"}</td><td>{m.quantity}</td><td>{m.reference || m.note || "—"}</td><td>{m.actorName}</td></tr>)}</tbody></table></div>}
+      {selected.movements.length === 0 ? <p className={styles.empty}>No warehouse movements recorded yet.</p> : <div className={styles.tableWrap}><table><thead><tr><th>Date</th><th>Product</th><th>Movement</th><th>Quantity</th><th>Reference</th><th>Recorded by</th></tr></thead><tbody>{selected.movements.map(m => <tr key={m.id}><td>{new Date(m.createdAt).toLocaleString()}</td><td>{m.product.name}<small>{m.product.sku}</small></td><td>{m.type === "RECEIPT" ? "Received" : m.type === "DISPATCH" ? "Dispatched" : "Count variance"}</td><td>{m.quantity}</td><td>{m.reference || m.note || "—"}</td><td>{m.actorName}</td></tr>)}</tbody></table></div>}
     </section>}
     <p className={styles.footnote}>Warehouse balances are separate from branch sale stock. Dispatch is transactional: warehouse lots are consumed FEFO, branch inventory and lots are increased together, and an audit event is written. Expired warehouse lots cannot be dispatched.</p>
   </main>;
