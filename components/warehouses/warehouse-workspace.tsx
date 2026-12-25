@@ -47,7 +47,6 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
   const selected = warehouses.find(w => w.id === selectedId);
   const selectedProduct = products.find(p => p.id === productId);
   const totalItems = selected?.balances.length ?? 0;
-  const totalUnits = selected?.balances.reduce((sum, item) => sum + Number(item.quantity), 0) ?? 0;
 
   async function createWarehouse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
@@ -87,7 +86,7 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
     <section className={styles.metrics}>
       <article><span>Warehouses</span><strong>{loading ? "—" : warehouses.length}</strong></article>
       <article><span>Products stocked</span><strong>{loading ? "—" : totalItems}</strong><small>Selected warehouse</small></article>
-      <article><span>Units in custody</span><strong>{loading ? "—" : totalUnits.toLocaleString(undefined, { maximumFractionDigits: 3 })}</strong><small>Selected warehouse</small></article>
+      <article><span>Lot records</span><strong>{loading ? "—" : selected?.lotCount ?? 0}</strong><small>Selected warehouse</small></article>
     </section>
     <section className={styles.panel}>
       <div className={styles.heading}><div><p className={styles.eyebrow}>WAREHOUSE DIRECTORY</p><h2>Create a storage location</h2></div></div>
