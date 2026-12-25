@@ -30,7 +30,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const result = await prisma.$transaction(async tx => {
       const [source, destination, product] = await Promise.all([
         tx.warehouse.findFirst({ where: { id: warehouseId, organizationId: actor.organizationId, branchId: actor.branchId, status: "ACTIVE" }, select: { id: true, branchId: true } }),
-        tx.warehouse.findFirst({ where: { id: destinationWarehouseId, organizationId: actor.organizationId, status: "ACTIVE" }, select: { id: true, branchId: true } }),
+        tx.warehouse.findFirst({ where: { id: destinationWarehouseId, organizationId: actor.organizationId, status: "ACTIVE", branch: { status: "ACTIVE" } }, select: { id: true, branchId: true } }),
         tx.product.findFirst({ where: { id: productId, organizationId: actor.organizationId, status: "ACTIVE", trackInventory: true }, select: { id: true, quantityScale: true } }),
       ]);
       if (!source || !destination) throw new Error("Active source and destination warehouses in this organization are required.");
