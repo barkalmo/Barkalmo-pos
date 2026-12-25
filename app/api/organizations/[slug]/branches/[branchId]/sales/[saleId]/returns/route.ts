@@ -169,7 +169,7 @@ export async function POST(
           id: returnId, organizationId: actor.organizationId, branchId: actor.branchId, saleId: sale.id,
           reference, idempotencyKey, reason, refundMethod: refundMethod as PaymentMethod,
           refundReference: refundReference || null, total: calculated, processedById: actor.userId,
-          lines: { create: requested.map(item => ({
+          lines: { create: requested.map((item, index) => ({
             saleLineId: item.line.id, quantity: item.quantity,
             refundAmount: lineRefunds[index],
           })) },
@@ -278,9 +278,9 @@ export async function POST(
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const existing = await prisma.saleReturn.findUnique({
         where: { organizationId_idempotencyKey: { organizationId: (await requireOrganizationBranchContext(slug, branchId)).organizationId, idempotencyKey } },
-        select: { id: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
+        select: { id: true, saleId: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
       }).catch(() => null);
-      if (existing) return NextResponse.json({ saleReturn: serialize(existing), replayed: true });
+      if (existing && existing.saleId === saleId) return NextResponse.json({ saleReturn: serialize(existing), replayed: true });
     }
     return failure(error);
   }
