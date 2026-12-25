@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { Prisma } from "@/generated/prisma/client";
 import { requireOrganizationBranchContext, OrganizationContextError } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
@@ -8,12 +9,6 @@ import { recordManualInventoryMovement } from "@/lib/domain/inventory";
 export const runtime = "nodejs";
 
 const MOVEMENT_TYPES = new Set(["OPENING", "RECEIPT", "ADJUSTMENT_IN", "ADJUSTMENT_OUT", "COUNT_VARIANCE"]);
-
-function originIsAllowed(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try { return new URL(origin).origin === request.nextUrl.origin; } catch { return false; }
-}
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
   const { slug, branchId } = await params;
@@ -44,7 +39,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
-  if (!originIsAllowed(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
+  if (!isSameRequestOrigin(request)) return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   const { slug, branchId } = await params;
   let body: unknown;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "A valid JSON body is required" }, { status: 400 }); }
