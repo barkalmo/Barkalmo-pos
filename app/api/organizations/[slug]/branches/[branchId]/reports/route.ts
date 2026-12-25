@@ -57,7 +57,7 @@ export async function GET(
 
     const saleWhere: Prisma.SaleWhereInput = {
       branchId: actor.branchId,
-      status: SaleStatus.COMPLETED,
+      status: { in: [SaleStatus.COMPLETED, SaleStatus.PARTIALLY_REFUNDED, SaleStatus.REFUNDED] },
       createdAt: { gte: salesFrom, lt: salesUntil },
     };
     const financeWhere = {
@@ -67,52 +67,78 @@ export async function GET(
       entryDate: { gte: financeFrom, lte: financeTo },
     };
 
-    const [salesSummary, dailySales, paymentMix, topProducts, financeGroups] = await Promise.all([
+    const [salesSummary, returnSummary, dailySales, paymentMix, topProducts, financeGroups] = await Promise.all([
       prisma.sale.aggregate({
         where: saleWhere,
         _count: { _all: true },
         _sum: { subtotal: true, taxTotal: true, grandTotal: true },
       }),
-      prisma.$queryRaw<Array<{ day: string; transactions: number; gross: string }>>(Prisma.sql`
+      prisma.saleReturn.aggregate({
+        where: { sale: { is: saleWhere } },
+        _sum: { total: true },
+      }),
+      prisma.$queryRaw<Array<{ day: string; transactions: number; net: string }>>(Prisma.sql`
         SELECT TO_CHAR(
                  DATE_TRUNC('day', "createdAt" AT TIME ZONE ${organization.timeZone}),
                  'YYYY-MM-DD'
                ) AS day,
                COUNT(*)::int AS transactions,
-               COALESCE(SUM("grandTotal"), 0)::text AS gross
-        FROM "Sale"
-        WHERE "branchId" = ${actor.branchId}
-          AND "status" = 'COMPLETED'
-          AND "createdAt" >= ${salesFrom}
-          AND "createdAt" < ${salesUntil}
+               COALESCE(SUM(s."grandTotal" - COALESCE(r."refundTotal", 0)), 0)::text AS net
+        FROM "Sale" s
+        LEFT JOIN (
+          SELECT "saleId", SUM("total") AS "refundTotal"
+          FROM "SaleReturn"
+          GROUP BY "saleId"
+        ) r ON r."saleId" = s."id"
+        WHERE s."branchId" = ${actor.branchId}
+          AND s."status" IN ('COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+          AND s."createdAt" >= ${salesFrom}
+          AND s."createdAt" < ${salesUntil}
         GROUP BY 1
         ORDER BY 1 ASC
       `),
       prisma.$queryRaw<Array<{ method: PaymentMethod; amount: string; transactions: number }>>(Prisma.sql`
-        SELECT p."method", COALESCE(SUM(p."amount"), 0)::text AS amount,
-               COUNT(DISTINCT s."id")::int AS transactions
-        FROM "Payment" p
-        INNER JOIN "Sale" s ON s."id" = p."saleId"
-        WHERE s."branchId" = ${actor.branchId}
-          AND s."status" = 'COMPLETED'
-          AND s."createdAt" >= ${salesFrom}
-          AND s."createdAt" < ${salesUntil}
-        GROUP BY p."method"
-        ORDER BY SUM(p."amount") DESC
+        SELECT tender."method", COALESCE(SUM(tender."amount"), 0)::text AS amount,
+               COUNT(DISTINCT tender."saleId")::int AS transactions
+        FROM (
+          SELECT p."method", p."amount", s."id" AS "saleId"
+          FROM "Payment" p
+          INNER JOIN "Sale" s ON s."id" = p."saleId"
+          WHERE s."branchId" = ${actor.branchId}
+            AND s."status" IN ('COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+            AND s."createdAt" >= ${salesFrom}
+            AND s."createdAt" < ${salesUntil}
+          UNION ALL
+          SELECT sr."refundMethod" AS "method", -sr."total" AS "amount", s."id" AS "saleId"
+          FROM "SaleReturn" sr
+          INNER JOIN "Sale" s ON s."id" = sr."saleId"
+          WHERE s."branchId" = ${actor.branchId}
+            AND s."status" IN ('PARTIALLY_REFUNDED', 'REFUNDED')
+            AND s."createdAt" >= ${salesFrom}
+            AND s."createdAt" < ${salesUntil}
+        ) tender
+        GROUP BY tender."method"
+        ORDER BY SUM(tender."amount") DESC
       `),
       prisma.$queryRaw<Array<{ productId: string; name: string; sku: string; quantity: string; revenue: string }>>(Prisma.sql`
         SELECT p."id" AS "productId", p."name", p."sku",
-               COALESCE(SUM(sl."quantity"), 0)::text AS quantity,
-               COALESCE(SUM(sl."lineTotal"), 0)::text AS revenue
+               COALESCE(SUM(sl."quantity" - COALESCE(r."returnedQuantity", 0)), 0)::text AS quantity,
+               COALESCE(SUM(sl."lineTotal" - COALESCE(r."refundAmount", 0)), 0)::text AS revenue
         FROM "SaleLine" sl
         INNER JOIN "Sale" s ON s."id" = sl."saleId"
         INNER JOIN "Product" p ON p."id" = sl."productId"
+        LEFT JOIN (
+          SELECT "saleLineId", SUM("quantity") AS "returnedQuantity", SUM("refundAmount") AS "refundAmount"
+          FROM "SaleReturnLine"
+          GROUP BY "saleLineId"
+        ) r ON r."saleLineId" = sl."id"
         WHERE s."branchId" = ${actor.branchId}
-          AND s."status" = 'COMPLETED'
+          AND s."status" IN ('COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED')
           AND s."createdAt" >= ${salesFrom}
           AND s."createdAt" < ${salesUntil}
         GROUP BY p."id", p."name", p."sku"
-        ORDER BY SUM(sl."lineTotal") DESC
+        HAVING SUM(sl."lineTotal" - COALESCE(r."refundAmount", 0)) > 0
+        ORDER BY SUM(sl."lineTotal" - COALESCE(r."refundAmount", 0)) DESC
         LIMIT 10
       `),
       prisma.financeEntry.groupBy({
@@ -136,6 +162,8 @@ export async function GET(
         subtotal: (salesSummary._sum.subtotal ?? new Prisma.Decimal(0)).toString(),
         tax: (salesSummary._sum.taxTotal ?? new Prisma.Decimal(0)).toString(),
         gross: (salesSummary._sum.grandTotal ?? new Prisma.Decimal(0)).toString(),
+        returns: (returnSummary._sum.total ?? new Prisma.Decimal(0)).toString(),
+        net: (salesSummary._sum.grandTotal ?? new Prisma.Decimal(0)).minus(returnSummary._sum.total ?? new Prisma.Decimal(0)).toString(),
       },
       dailySales,
       paymentMix: paymentMix.map((item) => ({

@@ -69,7 +69,13 @@ export async function GET(
         },
       } : {}),
     };
-    const [sales, total, amountSummary, itemSummary] = await Promise.all([
+    const financialWhere: Prisma.SaleWhereInput = {
+      ...where,
+      status: rawStatus === "ALL"
+        ? { in: [SaleStatus.COMPLETED, SaleStatus.PARTIALLY_REFUNDED, SaleStatus.REFUNDED] }
+        : rawStatus === "VOIDED" || rawStatus === "DRAFT" ? { in: [] } : rawStatus as SaleStatus,
+    };
+    const [sales, total, amountSummary, itemSummary, refundSummary, returnedItemSummary] = await Promise.all([
       prisma.sale.findMany({
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -80,15 +86,17 @@ export async function GET(
         loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true,
         customer: { select: { customerCode: true, displayName: true } },
         lines: { select: {
-          quantity: true, unitPrice: true, lineTotal: true, product: { select: { name: true, sku: true } },
+          id: true, quantity: true, unitPrice: true, lineTotal: true, product: { select: { name: true, sku: true } },
           lotAllocations: { select: { quantity: true, lot: { select: { lotCode: true, expiryDate: true } } } },
         } },
         payments: { select: { method: true, amount: true, reference: true } },
       },
       }),
       prisma.sale.count({ where }),
-      prisma.sale.aggregate({ where, _sum: { grandTotal: true } }),
-      prisma.saleLine.aggregate({ where: { sale: where }, _sum: { quantity: true } }),
+      prisma.sale.aggregate({ where: financialWhere, _sum: { grandTotal: true } }),
+      prisma.saleLine.aggregate({ where: { sale: financialWhere }, _sum: { quantity: true } }),
+      prisma.saleReturn.aggregate({ where: { sale: financialWhere }, _sum: { total: true } }),
+      prisma.saleReturnLine.aggregate({ where: { saleReturn: { sale: financialWhere } }, _sum: { quantity: true } }),
     ]);
     return NextResponse.json({ sales: sales.map((sale) => ({
       ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
@@ -103,8 +111,8 @@ export async function GET(
       })),
       payments: sale.payments.map((payment) => ({ ...payment, amount: payment.amount.toString() })),
     })), page, pageSize, total, hasMore: page * pageSize < total, summary: {
-      amount: (amountSummary._sum.grandTotal ?? new Prisma.Decimal(0)).toString(),
-      items: (itemSummary._sum.quantity ?? new Prisma.Decimal(0)).toString(),
+      amount: (amountSummary._sum.grandTotal ?? new Prisma.Decimal(0)).minus(refundSummary._sum.total ?? new Prisma.Decimal(0)).toString(),
+      items: (itemSummary._sum.quantity ?? new Prisma.Decimal(0)).minus(returnedItemSummary._sum.quantity ?? new Prisma.Decimal(0)).toString(),
     } });
   } catch (error) { return errorResponse(error, "Unable to load sales history"); }
 }
