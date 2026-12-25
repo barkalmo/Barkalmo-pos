@@ -47,6 +47,7 @@ enum OnlineOrderPaymentStatus {
   PENDING
   PAID_VERIFIED
   FAILED
+  PARTIALLY_REFUNDED
   REFUNDED
 }
 
@@ -153,6 +154,7 @@ model User {
   openedCashierShifts CashierShift[] @relation("CashierShiftOpenedBy")
   cashierShifts CashierShift[] @relation("CashierShiftCashier")
   closedCashierShifts CashierShift[] @relation("CashierShiftClosedBy")
+  processedSaleReturns SaleReturn[] @relation("SaleReturnProcessor")
   cashierCashMovements CashMovement[] @relation("CashMovementActor")
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
@@ -213,6 +215,7 @@ model Organization {
   onlineOrders OnlineOrder[]
   onlineStockReservations OnlineStockReservation[]
   financeEntries FinanceEntry[]
+  saleReturns SaleReturn[]
   warehouses Warehouse[]
   warehouseMovements WarehouseMovement[]
   warehouseCounts WarehouseCountSession[]
@@ -315,6 +318,7 @@ model Branch {
   reorderRules       InventoryReorderRule[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
+  saleReturns        SaleReturn[]
   purchaseOrders     PurchaseOrder[]
   onlineOrders       OnlineOrder[]
   onlineStockReservations OnlineStockReservation[]
@@ -646,6 +650,7 @@ model InventoryLot {
   purchaseOrderLine   PurchaseOrderLine? @relation(fields: [purchaseOrderLineId], references: [id], onDelete: SetNull)
   supplier            Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   allocations         InventoryLotAllocation[]
+  returnAllocations SaleReturnLotAllocation[]
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
   @@unique([organizationId, branchId, productId, lotCode])
@@ -707,11 +712,62 @@ model Sale {
   customerId  String?
   customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   loyaltyTransactions LoyaltyTransaction[]
+  returns     SaleReturn[]
   createdAt   DateTime    @default(now())
   @@unique([branchId, receiptNo])
   @@index([branchId, createdAt])
   @@index([cashierShiftId, createdAt])
   @@index([customerId, createdAt])
+}
+
+
+model SaleReturn {
+  id              String   @id @default(cuid())
+  organizationId  String
+  branchId        String
+  saleId          String
+  reference       String
+  idempotencyKey  String
+  reason          String
+  refundMethod    PaymentMethod
+  refundReference String?
+  total           Decimal  @db.Decimal(18, 2)
+  processedById   String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  sale            Sale     @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  processedBy     User     @relation("SaleReturnProcessor", fields: [processedById], references: [id], onDelete: Restrict)
+  lines           SaleReturnLine[]
+  createdAt       DateTime @default(now())
+  @@unique([branchId, reference])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, branchId, createdAt])
+  @@index([saleId, createdAt])
+}
+
+model SaleReturnLine {
+  id             String   @id @default(cuid())
+  returnId       String
+  saleLineId     String
+  quantity       Decimal  @db.Decimal(18, 3)
+  refundAmount   Decimal  @db.Decimal(18, 2)
+  saleReturn     SaleReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  saleLine       SaleLine @relation(fields: [saleLineId], references: [id], onDelete: Restrict)
+  lotAllocations SaleReturnLotAllocation[]
+  @@unique([returnId, saleLineId])
+  @@index([saleLineId])
+}
+
+model SaleReturnLotAllocation {
+  id           String   @id @default(cuid())
+  returnLineId String
+  lotId        String
+  quantity     Decimal  @db.Decimal(18, 3)
+  returnLine   SaleReturnLine @relation(fields: [returnLineId], references: [id], onDelete: Cascade)
+  lot          InventoryLot @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  createdAt    DateTime @default(now())
+  @@index([returnLineId])
+  @@index([lotId, createdAt])
 }
 
 model CashierShift {
@@ -766,6 +822,7 @@ model SaleLine {
   sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id])
   lotAllocations InventoryLotAllocation[]
+  returnLines SaleReturnLine[]
   @@index([saleId])
 }
 
