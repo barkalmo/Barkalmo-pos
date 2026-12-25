@@ -116,3 +116,5 @@ SELECT 'grant-' || md5(r."id" || ':' || p."id"), r."id", p."id", CURRENT_TIMESTA
 FROM "Role" r JOIN "Permission" p ON p."code" IN ('payroll.read','payroll.manage','payroll.approve','accounting.read','accounting.manage','devices.read','devices.manage')
 WHERE r."key"='owner'
 ON CONFLICT ("roleId","permissionId") DO NOTHING;
+
+ALTER TABLE "OnlineOrder" ADD COLUMN "paymentMethod" "PaymentMethod";
