@@ -14,7 +14,9 @@ const localDateTime = (date: Date) => new Date(date.getTime() - date.getTimezone
 
 export function Promotions({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
   const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/promotions`, [organizationSlug, branchId]);
-  const [promotions, setPromotions] = useState<Promotion[]>([]);\n  const [products, setProducts] = useState<{ id: string; name: string; sku: string }[]>([]);\n  const [productIds, setProductIds] = useState<string[]>([]);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [products, setProducts] = useState<{ id: string; name: string; sku: string }[]>([]);
+  const [productIds, setProductIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -48,7 +50,15 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
       setError(caught instanceof Error ? caught.message : "Unable to load promotions");
     } finally { setLoading(false); }
   }, [base, search]);
-  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);\n  useEffect(() => {\n    let cancelled = false;\n    fetch(`${base.replace(/promotions$/, "products")}?page=1`, { cache: "no-store" })\n      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to load products"); return data; })\n      .then(data => { if (!cancelled) setProducts(Array.isArray(data.products) ? data.products.map((p: { id: string; name: string; sku: string }) => ({ id: p.id, name: p.name, sku: p.sku })) : []); })\n      .catch(() => { if (!cancelled) setProducts([]); });\n    return () => { cancelled = true; };\n  }, [base]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${base.replace(/promotions$/, "products")}?page=1`, { cache: "no-store" })
+      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to load products"); return data; })
+      .then(data => { if (!cancelled) setProducts(Array.isArray(data.products) ? data.products.map((p: { id: string; name: string; sku: string }) => ({ id: p.id, name: p.name, sku: p.sku })) : []); })
+      .catch(() => { if (!cancelled) setProducts([]); });
+    return () => { cancelled = true; };
+  }, [base]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -136,7 +146,8 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
               <label>Starts at<input type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} required /></label>
               <label>Ends at (optional)<input type="datetime-local" value={endsAt} min={startsAt} onChange={e => setEndsAt(e.target.value)} /></label>
             </div>
-            <label>Eligible products (optional)<select multiple value={productIds} onChange={e => setProductIds(Array.from(e.target.selectedOptions, option => option.value))} size={Math.min(6, Math.max(3, products.length))} aria-label="Eligible products"><option value="" disabled>Select one or more products; leave empty for all products</option>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select><small>Hold Ctrl (Windows) or Command (Mac) to select multiple products. No selection applies the offer to all products.</small></label>\n            <label>Maximum redemptions (optional)<input type="number" min="1" step="1" value={usageLimit} onChange={e => setUsageLimit(e.target.value)} placeholder="Unlimited" /></label>
+            <label>Eligible products (optional)<select multiple value={productIds} onChange={e => setProductIds(Array.from(e.target.selectedOptions, option => option.value))} size={Math.min(6, Math.max(3, products.length))} aria-label="Eligible products"><option value="" disabled>Select one or more products; leave empty for all products</option>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select><small>Hold Ctrl (Windows) or Command (Mac) to select multiple products. No selection applies the offer to all products.</small></label>
+            <label>Maximum redemptions (optional)<input type="number" min="1" step="1" value={usageLimit} onChange={e => setUsageLimit(e.target.value)} placeholder="Unlimited" /></label>
             <button className={styles.submit} type="submit" disabled={saving}>{saving ? "Creating…" : "Create promotion"}</button>
           </form>
         </section>
@@ -152,7 +163,8 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
                 <div className={styles.promotionTop}><div><h3>{promotion.name}</h3><span className={styles.code}>{promotion.code}</span></div><span className={promotion.active && !expired && !capped ? styles.active : styles.inactive}>{!promotion.active ? "Inactive" : expired ? "Expired" : capped ? "Limit reached" : scheduled ? "Scheduled" : "Active"}</span></div>
                 <div className={styles.discount}>{promotion.discountType === "PERCENTAGE" ? `${money(promotion.discountValue)}% off` : `KES ${money(promotion.discountValue)} off`}</div>
                 <div className={styles.meta}><span>Minimum: KES {money(promotion.minimumSubtotal)}</span><span>Maximum: {promotion.maximumDiscount ? `KES ${money(promotion.maximumDiscount)}` : "No cap"}</span></div>
-                <div className={styles.meta}><span>Redeemed: {promotion.redeemedCount}{promotion.usageLimit ? ` / ${promotion.usageLimit}` : ""}</span><span>Starts: {new Date(promotion.startsAt).toLocaleString()}</span></div>\n                <p className={styles.date}>Applies to: {promotion.products?.length ? promotion.products.map(product => product.name).join(", ") : "All products"}</p>
+                <div className={styles.meta}><span>Redeemed: {promotion.redeemedCount}{promotion.usageLimit ? ` / ${promotion.usageLimit}` : ""}</span><span>Starts: {new Date(promotion.startsAt).toLocaleString()}</span></div>
+                <p className={styles.date}>Applies to: {promotion.products?.length ? promotion.products.map(product => product.name).join(", ") : "All products"}</p>
                 {promotion.endsAt && <p className={styles.date}>Ends: {new Date(promotion.endsAt).toLocaleString()}</p>}
                 <button type="button" className={styles.toggle} onClick={() => void togglePromotion(promotion)}>{promotion.active ? "Deactivate offer" : "Activate offer"}</button>
               </article>;
