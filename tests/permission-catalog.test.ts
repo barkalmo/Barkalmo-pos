@@ -27,6 +27,15 @@ test("new organization owners receive the permissions required by live modules",
     "finance.manage",
     "reports.read",
     "audit.read",
+    "leave.read",
+    "leave.manage",
+    "payroll.read",
+    "payroll.manage",
+    "payroll.approve",
+    "accounting.read",
+    "accounting.manage",
+    "devices.read",
+    "devices.manage",
   ] as const) {
     assert.ok(codes.has(required), `missing owner permission: ${required}`);
   }
