@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!periodStart || !periodEnd || periodEnd < periodStart || periodStart.getUTCDate() !== 1 || periodStart.getUTCFullYear() !== periodEnd.getUTCFullYear() || periodStart.getUTCMonth() !== periodEnd.getUTCMonth() || periodEnd.getUTCDate() !== new Date(Date.UTC(periodEnd.getUTCFullYear(), periodEnd.getUTCMonth()+1, 0)).getUTCDate()) return NextResponse.json({ error: "Payroll runs must cover one complete calendar month." }, { status: 400 });
     const org = await prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { currencyCode: true } });
     const profiles = await prisma.employeePayProfile.findMany({
-      where: { organizationId: actor.organizationId, active: true, effectiveFrom: { lte: periodEnd }, membership: { status: "ACTIVE", branches: { some: { branchId: actor.branchId } } } },
+      where: { organizationId: actor.organizationId, active: true, effectiveFrom: { lte: periodStart }, membership: { status: "ACTIVE", branches: { some: { branchId: actor.branchId } } } },
       select: { membershipId: true, baseSalary: true, fixedAllowance: true, standardDeduction: true, currencyCode: true, payFrequency: true },
     });
     if (!profiles.length) return NextResponse.json({ error: "No active employee pay profiles exist for this branch and period." }, { status: 409 });
