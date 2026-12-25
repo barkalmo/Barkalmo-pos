@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 type Role = { id: string; key: string; name: string; description: string | null; isDefault: boolean; permissions: { code: string; description: string }[] };
+type PermissionOption = { code: string; description: string };
 type Employee = { membershipId: string; user: { id: string; email: string; displayName: string; status: string }; startsAt: string; expiresAt: string | null; roles: { id: string; key: string; name: string }[] };
 type Invitation = { id: string; email: string; displayName: string; createdAt: string; expiresAt: string; acceptedAt: string | null; revokedAt: string | null; status: string; roles: { id: string; key: string; name: string }[] };
 type AvailableEmployee = { membershipId: string; displayName: string; email: string; otherBranchCount: number; roles: string[] };
@@ -23,6 +24,11 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
   const [availableHasMore, setAvailableHasMore] = useState(false);
   const [canInvite, setCanInvite] = useState(false);
   const [canAssign, setCanAssign] = useState(false);
+  const [canManageRoles, setCanManageRoles] = useState(false);
+  const [permissionOptions, setPermissionOptions] = useState<PermissionOption[]>([]);
+  const [newRoleName, setNewRoleName] = useState("");
+  const [newRoleDescription, setNewRoleDescription] = useState("");
+  const [newRolePermissions, setNewRolePermissions] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
@@ -59,6 +65,8 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
         setRoles(data.roles || []);
         setCanInvite(Boolean(data.capabilities?.canInvite));
         setCanAssign(Boolean(data.capabilities?.canAssign));
+        setCanManageRoles(Boolean(data.capabilities?.canManage));
+        setPermissionOptions(Array.isArray(data.permissionCatalogue) ? data.permissionCatalogue : []);
       } else if (roleResponse.status === 403) {
         setRoles([]); setCanInvite(false); setCanAssign(false);
       } else {
@@ -113,6 +121,21 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load more employees"); }
     finally { setLoadingMoreEmployees(false); }
   }, [base, employees.length, employeeSearch, loadingMoreEmployees, employeesHasMore]);
+
+  async function createRole(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(base + "/roles", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newRoleName, description: newRoleDescription, permissionCodes: newRolePermissions }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Role could not be created");
+      setNewRoleName(""); setNewRoleDescription(""); setNewRolePermissions([]);
+      setNotice("Custom role created."); await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Role creation failed"); }
+    finally { setBusy(false); }
+  }
 
   async function createInvitation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice(""); setInviteUrl("");
@@ -221,6 +244,21 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
           {canInvite ? <form onSubmit={createInvitation} className="employee-invite-form"><label>Full name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="Employee full name" /></label><label>Email address<input required type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" /></label><fieldset><legend>Initial roles</legend>{roles.map((role) => <label className="employee-role-option" key={role.id}><input type="checkbox" checked={selectedRoles.includes(role.id)} onChange={(event) => setSelectedRoles((current) => event.target.checked ? [...current, role.id] : current.filter((id) => id !== role.id))} /><span><strong>{role.name}</strong><small>{role.description || role.permissions.length + " permissions"}</small></span></label>)}{roles.length === 0 && <p className="employee-muted">No roles are configured for this organization yet.</p>}</fieldset><button className="employee-primary" type="submit" disabled={busy || !name.trim() || !email.trim() || selectedRoles.length === 0}>{busy ? "Working…" : "Create invitation"}</button></form> : <p className="employee-permission-note">Your account does not currently have the employee invitation permission.</p>}
         </section>
       </div>
+      {canManageRoles && <section className="employee-panel employee-role-management">
+        <span className="employee-eyebrow">ACCESS DESIGN</span><h2>Create a custom role</h2>
+        <p className="employee-muted">Choose the exact permissions this role needs. The built-in owner role cannot be recreated or overwritten here.</p>
+        <form className="employee-invite-form" onSubmit={createRole}>
+          <label>Role name<input required maxLength={80} value={newRoleName} onChange={event => setNewRoleName(event.target.value)} placeholder="e.g. Stock supervisor" /></label>
+          <label>Description<input maxLength={240} value={newRoleDescription} onChange={event => setNewRoleDescription(event.target.value)} placeholder="What this role is responsible for" /></label>
+          <fieldset><legend>Permissions ({newRolePermissions.length} selected)</legend>
+            <div className="employee-permission-grid">{permissionOptions.map(option => <label className="employee-role-option" key={option.code}>
+              <input type="checkbox" checked={newRolePermissions.includes(option.code)} onChange={event => setNewRolePermissions(current => event.target.checked ? [...current, option.code] : current.filter(code => code !== option.code))} />
+              <span><strong>{option.code}</strong><small>{option.description}</small></span>
+            </label>)}</div>
+          </fieldset>
+          <button className="employee-primary" type="submit" disabled={busy || newRoleName.trim().length < 2 || newRolePermissions.length === 0}>{busy ? "Working…" : "Create custom role"}</button>
+        </form>
+      </section>}
       {canInvite && <section className="employee-panel employee-branch-access">
         <div className="employee-panel-heading"><div><span className="employee-eyebrow">BRANCH ACCESS</span><h2>Add existing employee</h2></div></div>
         <p className="employee-muted">Grant this branch to an employee who already has an active membership in the organization. Their existing organization roles remain unchanged.</p>
