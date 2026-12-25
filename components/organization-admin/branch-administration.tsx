@@ -19,7 +19,6 @@ export function BranchAdministration({ organizationSlug }: { organizationSlug: s
   const endpoint = `/api/organizations/${encodeURIComponent(organizationSlug)}/admin/branches`;
 
   const load = useCallback(async () => {
-    setError("");
     try {
       const response = await fetch(endpoint, { cache: "no-store" });
       const data = await response.json();
