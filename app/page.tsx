@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
+import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { prisma } from "@/lib/prisma";
 
 const capabilities = [
@@ -22,6 +23,7 @@ const steps = [
 export default async function Home() {
   const session = await getCurrentSession();
   if (session) {
+    if (await hasActivePlatformAdminGrant(session.user.id)) redirect("/platform");
     const now = new Date();
     const membership = await prisma.membership.findFirst({
       where: {

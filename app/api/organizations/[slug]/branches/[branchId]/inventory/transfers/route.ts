@@ -16,8 +16,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "inventory.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const membership = await prisma.membership.findUnique({ where: { id: actor.membershipId }, include: { branches: { select: { branchId: true } } } });
-    const assignedBranchIds = membership?.branches.map(item => item.branchId) ?? [];
+    const membership = actor.membershipId ? await prisma.membership.findUnique({ where: { id: actor.membershipId }, include: { branches: { select: { branchId: true } } } }) : null;
+    const assignedBranchIds = actor.isPlatformAdmin
+      ? (await prisma.branch.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE" }, select: { id: true } })).map(item => item.id)
+      : (membership?.branches.map(item => item.branchId) ?? []);
     const [branches, products, transfers] = await Promise.all([
       prisma.branch.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", id: { in: assignedBranchIds.filter(id => id !== actor.branchId) } }, orderBy: { name: "asc" }, select: { id: true, name: true, code: true } }),
       prisma.product.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", trackInventory: true }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, quantityScale: true, unitOfMeasure: true } }),
@@ -59,8 +61,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "inventory.transfer")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const result = await prisma.$transaction(async tx => {
-      const membership = await tx.membership.findUnique({ where: { id: actor.membershipId }, include: { branches: { select: { branchId: true } } } });
-      if (!membership?.branches.some(b => b.branchId === destinationBranchId)) throw new Error("You must be assigned to both branches to transfer stock.");
+      if (!actor.isPlatformAdmin) {
+        if (!actor.membershipId) throw new Error("An active organisation membership is required.");
+        const membership = await tx.membership.findUnique({ where: { id: actor.membershipId }, include: { branches: { select: { branchId: true } } } });
+        if (!membership?.branches.some(b => b.branchId === destinationBranchId)) throw new Error("You must be assigned to both branches to transfer stock.");
+      }
       const [source, destination, product] = await Promise.all([
         tx.branch.findFirst({ where: { id: actor.branchId, organizationId: actor.organizationId, status: "ACTIVE" }, select: { id: true } }),
         tx.branch.findFirst({ where: { id: destinationBranchId, organizationId: actor.organizationId, status: "ACTIVE" }, select: { id: true } }),

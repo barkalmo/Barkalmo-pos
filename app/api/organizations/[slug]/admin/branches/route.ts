@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
+import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
 
@@ -13,8 +14,9 @@ async function getActor(slug: string) {
     select: { id: true, slug: true },
   });
   if (!organization) return { error: NextResponse.json({ error: "Organisation not found" }, { status: 404 }) };
+  const platformAdmin = await hasActivePlatformAdminGrant(session.user.id);
   const now = new Date();
-  const membership = await prisma.membership.findFirst({
+  const membership = platformAdmin ? null : await prisma.membership.findFirst({
     where: {
       organizationId: organization.id, userId: session.user.id, status: "ACTIVE",
       startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
@@ -34,10 +36,10 @@ async function getActor(slug: string) {
       },
     },
   });
-  if (!membership || membership.roles.some(({ role }) => role.organizationId !== organization.id)) {
+  if ((!membership && !platformAdmin) || membership?.roles.some(({ role }) => role.organizationId !== organization.id)) {
     return { error: NextResponse.json({ error: "Active organisation membership required" }, { status: 403 }) };
   }
-  const permissions = membership.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code));
+  const permissions = platformAdmin ? ["*"] : (membership?.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code)) ?? []);
   return { session, organization, membership, permissions };
 }
 
@@ -61,7 +63,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }
     const canReadAll = hasPermission(actor.permissions, "branches.read") || hasPermission(actor.permissions, "branches.manage");
     const branches = await prisma.branch.findMany({
-      where: { organizationId: actor.organization.id, ...(canReadAll ? {} : { id: { in: actor.membership.branches.map(({ branchId }) => branchId) } }) },
+      where: { organizationId: actor.organization.id, ...(canReadAll ? {} : { id: { in: actor.membership?.branches.map(({ branchId }) => branchId) ?? [] } }) },
       orderBy: [{ status: "asc" }, { name: "asc" }],
       select: { id: true, name: true, code: true, status: true, createdAt: true },
     });
@@ -92,10 +94,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         data: { organizationId: actor.organization.id, name, code, status: "ACTIVE" },
         select: { id: true, name: true, code: true, status: true },
       });
-      await tx.membershipBranch.createMany({
-        data: [{ membershipId: actor.membership.id, branchId: created.id }],
-        skipDuplicates: true,
-      });
+      if (actor.membership) {
+        await tx.membershipBranch.createMany({
+          data: [{ membershipId: actor.membership.id, branchId: created.id }],
+          skipDuplicates: true,
+        });
+      }
       await tx.auditEvent.create({
         data: {
           organizationId: actor.organization.id, branchId: created.id, actorUserId: actor.session.user.id,
