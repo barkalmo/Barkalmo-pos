@@ -25,7 +25,7 @@ export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Unable to load warehouse counts");
     setSessions(data.sessions || []);
-  }, [endpoint]);
+  }, [countsEndpoint]);
 
   const loadSession = useCallback(async (id: string) => {
     const response = await fetch(`${countsEndpoint}/${encodeURIComponent(id)}`, { cache: "no-store" });
@@ -35,9 +35,22 @@ export function WarehouseStocktakeWorkspace({ endpoint, warehouses }: { endpoint
     setLines(data.session.lines.map((line: CountLine) => ({ ...line, countedQuantity: line.countedQuantity ?? "" })));
     setStatus(data.session.status);
     setReference(data.session.reference);
-  }, [endpoint]);
+  }, [countsEndpoint]);
 
-  useEffect(() => { void loadSessions().catch(e => setError(e instanceof Error ? e.message : "Unable to load stocktakes")); }, [loadSessions]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(countsEndpoint, { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load warehouse counts");
+        return data;
+      })
+      .then(data => setSessions(data.sessions || []))
+      .catch(error => {
+        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Unable to load stocktakes");
+      });
+    return () => controller.abort();
+  }, [countsEndpoint]);
 
   async function createSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
