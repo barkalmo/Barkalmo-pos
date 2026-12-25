@@ -78,20 +78,29 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           (existingLot.expiryDate?.toISOString().slice(0, 10) ?? null) !== (expiryDate?.toISOString().slice(0, 10) ?? null) ||
           (existingLot.manufactureDate?.toISOString().slice(0, 10) ?? null) !== (manufactureDate?.toISOString().slice(0, 10) ?? null)
         )) throw new Error("This lot code already exists with different manufacture or expiry dates.");
+        let lotId: string;
         if (existingLot) {
+          lotId = existingLot.id;
           await tx.inventoryLot.update({ where: { id: existingLot.id }, data: { receivedQuantity: { increment: quantity }, remainingQuantity: { increment: quantity } } });
         } else {
-          await tx.inventoryLot.create({ data: {
+          const createdLot = await tx.inventoryLot.create({ data: {
             organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
             purchaseOrderId: order.id, purchaseOrderLineId: line.id, supplierId: order.supplierId,
             lotCode, manufactureDate, expiryDate, receivedQuantity: quantity, remainingQuantity: quantity,
             unitCost: line.unitCost,
-          } });
+          }, select: { id: true } });
+          lotId = createdLot.id;
         }
-        await tx.inventoryMovement.create({
-          data: { organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId, actorUserId: actor.userId, type: "RECEIPT", quantity, unitCost: line.unitCost, referenceType: "PURCHASE_ORDER", referenceId: order.id, idempotencyKey, note: `Received lot ${lotCode} against ${order.orderNumber}` },
+        const movement = await tx.inventoryMovement.create({
+          data: {
+            organizationId: actor.organizationId, branchId: actor.branchId, productId: line.productId,
+            actorUserId: actor.userId, type: "RECEIPT", quantity, unitCost: line.unitCost,
+            referenceType: "PURCHASE_ORDER", referenceId: order.id, idempotencyKey,
+            note: "Received lot " + lotCode + " against " + order.orderNumber,
+          },
+          select: { id: true },
         });
-      }
+        await tx.inventoryLotAllocation.create({ data: { lotId, inventoryMovementId: movement.id, quantity } });
       const refreshed = await tx.purchaseOrderLine.findMany({ where: { purchaseOrderId: order.id }, select: { orderedQuantity: true, receivedQuantity: true } });
       const complete = refreshed.every(line => line.receivedQuantity.greaterThanOrEqualTo(line.orderedQuantity));
       const anyReceived = refreshed.some(line => line.receivedQuantity.greaterThan(0));
