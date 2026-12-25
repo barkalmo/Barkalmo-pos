@@ -15,7 +15,7 @@ export function ConsolidatedOperations({organizationSlug,branchId,module}:{organ
  const [employees,setEmployees]=useState<Employee[]>([]);
  const request=useCallback(async(path:string,method="GET",body?:unknown)=>{const r=await fetch(base+path,{method,headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined,cache:"no-store"});const data=await r.json();if(!r.ok)throw new Error(data.error||"Request failed");return data;},[base]);
  const loadEmployees=useCallback(async()=>{const d=await request("/employees?page=1");setEmployees(d.employees||[]);},[request]);
- useEffect(()=>{void loadEmployees().catch(e=>setError(e.message));},[loadEmployees]);
+ useEffect(()=>{if(module==="hr"||module==="payroll")void loadEmployees().catch(e=>setError(e.message));},[loadEmployees,module]);
  async function run(action:()=>Promise<void>,message:string){setBusy(true);setError("");setNotice("");try{await action();setNotice(message);}catch(e){setError(e instanceof Error?e.message:"Unable to complete action");}finally{setBusy(false);}}
  if(module==="hr")return <HR {...{base,request,employees,loadEmployees,busy,error,notice,run}}/>;
  if(module==="payroll")return <Payroll {...{base,request,employees,loadEmployees,busy,error,notice,run}}/>;
