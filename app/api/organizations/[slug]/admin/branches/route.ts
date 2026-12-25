@@ -126,27 +126,66 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Branch details are required" }, { status: 400 });
   const input = body as Record<string, unknown>;
   const id = typeof input.id === "string" ? input.id : "";
+  const hasName = Object.prototype.hasOwnProperty.call(input, "name");
+  const hasStatus = Object.prototype.hasOwnProperty.call(input, "status");
   const name = typeof input.name === "string" ? input.name.trim() : "";
-  if (!id || name.length < 2 || name.length > 100) return NextResponse.json({ error: "A branch and a name between 2 and 100 characters are required." }, { status: 400 });
+  const status = input.status;
+  if (!id || (!hasName && !hasStatus) ||
+      (hasName && (typeof input.name !== "string" || name.length < 2 || name.length > 100)) ||
+      (hasStatus && status !== "ACTIVE" && status !== "INACTIVE")) {
+    return NextResponse.json({ error: "Provide a branch ID and a valid name or branch status." }, { status: 400 });
+  }
   try {
     const actor = await getActor(slug);
     if ("error" in actor) return actor.error;
     if (!hasPermission(actor.permissions, "branches.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const branch = await prisma.$transaction(async (tx) => {
-      const existing = await tx.branch.findFirst({ where: { id, organizationId: actor.organization.id }, select: { id: true, name: true, code: true, status: true } });
-      if (!existing) return null;
-      const updated = await tx.branch.update({ where: { id: existing.id }, data: { name }, select: { id: true, name: true, code: true, status: true } });
-      await tx.auditEvent.create({
-        data: {
-          organizationId: actor.organization.id, branchId: updated.id, actorUserId: actor.session.user.id,
-          action: "branch.updated", entityType: "Branch", entityId: updated.id,
-          metadata: { previousName: existing.name, name },
-        },
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.branch.findFirst({
+        where: { id, organizationId: actor.organization.id },
+        select: { id: true, name: true, code: true, status: true },
       });
-      return updated;
+      if (!existing) return { kind: "not-found" as const };
+
+      if (hasStatus && status === "INACTIVE" && existing.status !== "INACTIVE") {
+        const openShifts = await tx.cashierShift.count({
+          where: { organizationId: actor.organization.id, branchId: existing.id, status: "OPEN" },
+        });
+        if (openShifts > 0) return { kind: "open-shifts" as const, count: openShifts };
+      }
+
+      const updated = await tx.branch.update({
+        where: { id: existing.id },
+        data: {
+          ...(hasName ? { name } : {}),
+          ...(hasStatus ? { status: status as "ACTIVE" | "INACTIVE" } : {}),
+        },
+        select: { id: true, name: true, code: true, status: true },
+      });
+      const metadata: Record<string, string> = {};
+      if (hasName && existing.name !== name) {
+        metadata.previousName = existing.name;
+        metadata.name = name;
+      }
+      if (hasStatus && existing.status !== status) {
+        metadata.previousStatus = existing.status;
+        metadata.status = status as string;
+      }
+      if (Object.keys(metadata).length > 0) {
+        await tx.auditEvent.create({
+          data: {
+            organizationId: actor.organization.id, branchId: updated.id, actorUserId: actor.session.user.id,
+            action: hasStatus && !hasName ? "branch.status_changed" : "branch.updated",
+            entityType: "Branch", entityId: updated.id, metadata,
+          },
+        });
+      }
+      return { kind: "success" as const, branch: updated };
     }, { isolationLevel: "Serializable" });
-    if (!branch) return NextResponse.json({ error: "Branch not found in this organisation." }, { status: 404 });
-    return NextResponse.json({ branch });
+    if (result.kind === "not-found") return NextResponse.json({ error: "Branch not found in this organisation." }, { status: 404 });
+    if (result.kind === "open-shifts") return NextResponse.json({
+      error: `This branch has ${result.count} open cashier shift(s). Close them before deactivating the branch.`,
+    }, { status: 409 });
+    return NextResponse.json({ branch: result.branch });
   } catch {
     return NextResponse.json({ error: "Unable to update branch" }, { status: 500 });
   }

@@ -51,16 +51,20 @@ export function BranchAdministration({ organizationSlug }: { organizationSlug: s
     finally { setSaving(false); }
   }
 
-  async function saveName(id: string) {
+  async function updateBranch(id: string, changes: { name?: string; status?: string }) {
     setSaving(true); setError(""); setNotice("");
     try {
       const response = await fetch(endpoint, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, name: editName }),
+        body: JSON.stringify({ id, ...changes }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update branch");
-      setEditing(null); setNotice("Branch name updated."); await load();
+      setEditing(null);
+      setNotice(changes.status
+        ? `${data.branch.name} is now ${data.branch.status.toLowerCase()}.`
+        : "Branch name updated.");
+      await load();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to update branch"); }
     finally { setSaving(false); }
   }
@@ -90,15 +94,33 @@ export function BranchAdministration({ organizationSlug }: { organizationSlug: s
                 </div>
               </div>
               {canManage ? (
-                editing === branch.id ? (
-                  <div className="org-admin-row-actions"><button type="button" disabled={saving} onClick={() => void saveName(branch.id)}>Save</button><button type="button" className="org-admin-secondary-button" onClick={() => setEditing(null)}>Cancel</button></div>
-                ) : <button type="button" className="org-admin-secondary-button" onClick={() => { setEditing(branch.id); setEditName(branch.name); }}>Edit name</button>
+                <div className="org-admin-row-actions">
+                  {editing === branch.id ? (
+                    <>
+                      <button type="button" disabled={saving} onClick={() => void updateBranch(branch.id, { name: editName })}>Save name</button>
+                      <button type="button" className="org-admin-secondary-button" disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="org-admin-secondary-button" disabled={saving} onClick={() => { setEditing(branch.id); setEditName(branch.name); }}>Edit name</button>
+                      <button
+                        type="button"
+                        className="org-admin-secondary-button"
+                        disabled={saving}
+                        onClick={() => void updateBranch(branch.id, { status: branch.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" })}
+                      >
+                        {branch.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
+                      </button>
+                    </>
+                  )}
+                </div>
               ) : null}
             </article>
           ))}
           {branches.length === 0 ? <p className="org-admin-empty">No branches are available to this account.</p> : null}
         </div>
       )}
+      <p className="org-admin-note">Deactivating a branch preserves its historical sales and inventory records. Branches with open cashier shifts must be closed first.</p>
     </div>
   );
 }
