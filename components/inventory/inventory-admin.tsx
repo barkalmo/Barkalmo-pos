@@ -7,7 +7,7 @@ import { ReorderMonitor } from "./reorder-monitor";
 import { LotExpiryMonitor } from "./lot-expiry-monitor";
 
 type StockProduct = { id: string; name: string; sku: string; unitOfMeasure: string; quantityScale: number; quantity: string };
-type Movement = { id: string; type: string; quantity: string; unitCost: string | null; note: string | null; createdAt: string; product: { id: string; name: string; sku: string; unitOfMeasure: string }; actorName: string };
+type Movement = { id: string; type: string; quantity: string; unitCost: string | null; note: string | null; createdAt: string; product: { id: string; name: string; sku: string; unitOfMeasure: string }; lotAllocations: { quantity: string; lotCode: string; expiryDate: string | null }[]; actorName: string };
 type MovementType = "OPENING" | "RECEIPT" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT" | "COUNT_VARIANCE";
 const TYPES: { value: MovementType; label: string; help: string }[] = [
   { value: "OPENING", label: "Opening balance", help: "Set initial stock by recording the starting quantity." },
@@ -97,7 +97,7 @@ export function InventoryAdmin({ organizationSlug, branchId }: { organizationSlu
     </section>
     <section className={styles.panel}><div className={styles.panelHeading}><div><span className={styles.eyebrow}>AUDITABLE STOCK HISTORY</span><h2>Recent movements</h2></div><button type="button" className={styles.secondary} onClick={() => { setLoading(true); void load(); }} disabled={loading}>↻ Refresh</button></div>
       {loading ? <div className={styles.empty}>Loading movement history…</div> : movements.length === 0 ? <div className={styles.empty}>No inventory movements have been recorded for this branch.</div> :
-      <div className={styles.tableWrap}><table><thead><tr><th>Date</th><th>Product</th><th>Movement</th><th>Quantity</th><th>Recorded by</th><th>Note</th></tr></thead><tbody>{movements.map(m => <tr key={m.id}><td>{new Date(m.createdAt).toLocaleString()}</td><td><strong>{m.product.name}</strong><small>{m.product.sku}</small></td><td>{m.type.replace(/_/g, " ").toLowerCase()}</td><td className={Number(m.quantity) < 0 ? styles.negative : styles.balance}>{m.quantity}</td><td>{m.actorName}</td><td>{m.note || "—"}</td></tr>)}</tbody></table></div>}
+      <div className={styles.tableWrap}><table><thead><tr><th>Date</th><th>Product</th><th>Movement</th><th>Quantity</th><th>Recorded by</th><th>Note</th></tr></thead><tbody>{movements.map(m => <tr key={m.id}><td>{new Date(m.createdAt).toLocaleString()}</td><td><strong>{m.product.name}</strong><small>{m.product.sku}</small></td><td>{m.type.replace(/_/g, " ").toLowerCase()}</td><td className={Number(m.quantity) < 0 ? styles.negative : styles.balance}>{m.quantity}</td><td>{m.actorName}</td><td>{m.note || "—"}{m.lotAllocations?.length > 0 && <small>{m.lotAllocations.map(a => a.lotCode + " (" + a.quantity + ")").join(", ")}</small>}</td></tr>)}</tbody></table></div>}
     </section>
     <p className={styles.footnote}>Every movement is recorded against this organization and branch, updates the stock balance transactionally, and is protected by server-side permissions and idempotency controls. Negative stock is rejected.</p>
   </main>;
