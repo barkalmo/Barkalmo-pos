@@ -73,16 +73,19 @@ export default async function OrganizationAdminPage({
 
   const assignedBranches = membership.branches.map(({ branch }) => branch);
   const canReadBranches = hasPermission(permissions, "branches.read") || hasPermission(permissions, "branches.manage");
-  const [branchCount, employeeCount, productCount, saleCount, branches, recentActivity] = await Promise.all([
-    prisma.branch.count({ where: { organizationId: organization.id, status: "ACTIVE" } }),
-    prisma.membership.count({
+  const canReadEmployees = hasPermission(permissions, "employees.read") || hasPermission(permissions, "employees.manage");
+  const canReadProducts = hasPermission(permissions, "products.read");
+  const canReadSales = hasPermission(permissions, "sales.read");
+  const [allBranchCount, employeeCount, productCount, saleCount, branches, recentActivity] = await Promise.all([
+    canReadBranches ? prisma.branch.count({ where: { organizationId: organization.id, status: "ACTIVE" } }) : Promise.resolve(null),
+    canReadEmployees ? prisma.membership.count({
       where: {
         organizationId: organization.id, status: "ACTIVE", startsAt: { lte: now },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
-    }),
-    prisma.product.count({ where: { organizationId: organization.id, status: "ACTIVE" } }),
-    prisma.sale.count({ where: { branch: { organizationId: organization.id }, status: "COMPLETED" } }),
+    }) : Promise.resolve(null),
+    canReadProducts ? prisma.product.count({ where: { organizationId: organization.id, status: "ACTIVE" } }) : Promise.resolve(null),
+    canReadSales ? prisma.sale.count({ where: { branch: { organizationId: organization.id }, status: "COMPLETED" } }) : Promise.resolve(null),
     prisma.branch.findMany({
       where: {
         organizationId: organization.id,
@@ -105,6 +108,7 @@ export default async function OrganizationAdminPage({
       : Promise.resolve([]),
   ]);
 
+  const branchCount = allBranchCount ?? assignedBranches.length;
   const defaultBranch = assignedBranches[0];
   const visibleServices = services.filter(({ permission }) => hasPermission(permissions, permission));
 
@@ -131,9 +135,9 @@ export default async function OrganizationAdminPage({
 
         <section className="org-admin-stats" aria-label="Organisation summary">
           <article><span>ACTIVE BRANCHES</span><strong>{branchCount}</strong><small>Across this organisation</small></article>
-          <article><span>ACTIVE MEMBERS</span><strong>{employeeCount}</strong><small>Current organisation memberships</small></article>
-          <article><span>PRODUCTS</span><strong>{productCount}</strong><small>Active catalogue records</small></article>
-          <article><span>COMPLETED SALES</span><strong>{saleCount}</strong><small>All branches combined</small></article>
+          <article><span>ACTIVE MEMBERS</span><strong>{employeeCount ?? "—"}</strong><small>{canReadEmployees ? "Current organisation memberships" : "Employee permission required"}</small></article>
+          <article><span>PRODUCTS</span><strong>{productCount ?? "—"}</strong><small>{canReadProducts ? "Active catalogue records" : "Product permission required"}</small></article>
+          <article><span>COMPLETED SALES</span><strong>{saleCount ?? "—"}</strong><small>{canReadSales ? "All branches combined" : "Sales permission required"}</small></article>
         </section>
 
         <section className="org-admin-section">
