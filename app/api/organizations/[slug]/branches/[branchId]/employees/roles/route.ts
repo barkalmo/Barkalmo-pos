@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { hasPermission } from "@/lib/domain/access-control";
 import {
   OrganizationContextError,
@@ -35,7 +36,7 @@ export async function GET(
         description: role.description, isDefault: role.isDefault,
         permissions: role.permissions.map(({ permission }) => permission),
       })),
-      capabilities: { canAssign, canInvite },
+      capabilities: { canAssign, canInvite, canManage: hasPermission(actor.permissions, "roles.manage") },
     });
   } catch (error) {
     if (error instanceof OrganizationContextError) {
