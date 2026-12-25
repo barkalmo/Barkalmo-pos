@@ -62,7 +62,7 @@ export default async function OrganizationAuditPage({ params }: { params: Promis
               <article key={event.id}>
                 <span className="org-admin-audit-dot" />
                 <div className="org-admin-audit-detail">
-                  <strong>{event.action.replaceAll(".", " ")}</strong>
+                  <strong>{event.action.replace(/\./g, " ")}</strong>
                   <small>{event.actor?.displayName ?? "System"}{event.actor?.email ? ` · ${event.actor.email}` : ""}</small>
                   <small>{event.entityType}{event.entityId ? ` · ${event.entityId}` : ""}</small>
                   {event.metadata ? <details><summary>Event metadata</summary><pre>{JSON.stringify(event.metadata, null, 2)}</pre></details> : null}
