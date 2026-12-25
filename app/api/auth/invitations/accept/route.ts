@@ -1,20 +1,14 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth/password";
 import { createUserSession, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 
-function originIsAllowed(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try { return new URL(origin).origin === request.nextUrl.origin; }
-  catch { return false; }
-}
-
 export async function POST(request: NextRequest) {
-  if (!originIsAllowed(request)) {
+  if (!isSameRequestOrigin(request)) {
     return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   }
 

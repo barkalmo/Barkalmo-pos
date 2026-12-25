@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getPublicRequestOrigin, isSameRequestOrigin } from "@/lib/security/request-origin";
 import { prisma } from "@/lib/prisma";
 import { hasPermission } from "@/lib/domain/access-control";
 import {
@@ -9,13 +10,6 @@ import {
 
 export const runtime = "nodejs";
 const INVITATION_TTL_HOURS = 48;
-
-function originIsAllowed(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try { return new URL(origin).origin === request.nextUrl.origin; }
-  catch { return false; }
-}
 
 export async function GET(
   request: NextRequest,
@@ -60,7 +54,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string; branchId: string }> },
 ) {
-  if (!originIsAllowed(request)) {
+  if (!isSameRequestOrigin(request)) {
     return NextResponse.json({ error: "Request origin not allowed" }, { status: 403 });
   }
 
@@ -160,7 +154,7 @@ export async function POST(
       return created;
     });
 
-    const inviteUrl = new URL("/accept-invitation", request.nextUrl.origin);
+    const inviteUrl = new URL("/accept-invitation", getPublicRequestOrigin(request));
     inviteUrl.searchParams.set("token", token);
 
     return NextResponse.json({
