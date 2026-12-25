@@ -101,6 +101,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           select: { id: true },
         });
         await tx.inventoryLotAllocation.create({ data: { lotId, inventoryMovementId: movement.id, quantity } });
+      }
       const refreshed = await tx.purchaseOrderLine.findMany({ where: { purchaseOrderId: order.id }, select: { orderedQuantity: true, receivedQuantity: true } });
       const complete = refreshed.every(line => line.receivedQuantity.greaterThanOrEqualTo(line.orderedQuantity));
       const anyReceived = refreshed.some(line => line.receivedQuantity.greaterThan(0));
