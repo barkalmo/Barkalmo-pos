@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
+import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
 import { OrganizationSettings } from "@/components/organization-admin/organization-settings";
@@ -13,8 +14,9 @@ export default async function OrganizationSettingsPage({ params }: { params: Pro
   if (!session) redirect("/sign-in");
   const organization = await prisma.organization.findFirst({ where: { slug, status: "ACTIVE" }, select: { id: true } });
   if (!organization) notFound();
+  const platformAdmin = await hasActivePlatformAdminGrant(session.user.id);
   const now = new Date();
-  const membership = await prisma.membership.findFirst({
+  const membership = platformAdmin ? null : await prisma.membership.findFirst({
     where: { organizationId: organization.id, userId: session.user.id, status: "ACTIVE", startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     include: {
       roles: {
@@ -30,8 +32,9 @@ export default async function OrganizationSettingsPage({ params }: { params: Pro
       },
     },
   });
-  if (!membership || membership.roles.some(({ role }) => role.organizationId !== organization.id)) notFound();
-  const permissions = membership.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code));
+  if (!membership && !platformAdmin) notFound();
+  if (membership?.roles.some(({ role }) => role.organizationId !== organization.id)) notFound();
+  const permissions = platformAdmin ? ["*"] : (membership?.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code)) ?? []);
   if (!hasPermission(permissions, "organization.read") && !hasPermission(permissions, "organization.manage")) notFound();
 
   return (
