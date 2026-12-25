@@ -159,7 +159,11 @@ export default async function OrganizationAdminPage({
                 <span className="org-admin-branch-icon">{branch.name.slice(0, 1).toUpperCase()}</span>
                 <div><strong>{branch.name}</strong><small>{branch.code}</small></div>
                 <span className="org-admin-active">ACTIVE</span>
-                {visibleServices[0] ? <Link href={`/organizations/${slug}/branches/${branch.id}/${visibleServices[0].path}`}>Open branch workspace ↗</Link> : null}
+                <div className="org-admin-branch-workspaces">
+                  {visibleServices.map((service) => (
+                    <Link href={`/organizations/${slug}/branches/${branch.id}/${service.path}`} key={service.path}>{service.label} ↗</Link>
+                  ))}
+                </div>
               </article>
             ))}
             {branches.length === 0 ? <p className="org-admin-empty">No active branches are assigned to this membership yet.</p> : null}
