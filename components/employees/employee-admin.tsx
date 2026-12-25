@@ -20,6 +20,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
   const [availableEmployees, setAvailableEmployees] = useState<AvailableEmployee[]>([]);
   const [availableSearch, setAvailableSearch] = useState("");
   const [loadingAvailable, setLoadingAvailable] = useState(false);
+  const [availableHasMore, setAvailableHasMore] = useState(false);
   const [canInvite, setCanInvite] = useState(false);
   const [canAssign, setCanAssign] = useState(false);
   const [name, setName] = useState("");
@@ -81,6 +82,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load employees without branch access");
       setAvailableEmployees(Array.isArray(data.memberships) ? data.memberships : []);
+      setAvailableHasMore(Boolean(data.hasMore));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load employees without branch access");
     } finally { setLoadingAvailable(false); }
@@ -156,6 +158,25 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
     finally { setBusy(false); }
   }
 
+  const loadMoreAvailableEmployees = useCallback(async () => {
+    if (loadingAvailable || !availableHasMore) return;
+    setLoadingAvailable(true); setError("");
+    try {
+      const params = new URLSearchParams({ page: String(Math.floor(availableEmployees.length / 50) + 1) });
+      if (availableSearch.trim()) params.set("q", availableSearch.trim());
+      const response = await fetch(`${base}/branch-access?${params.toString()}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load more employees");
+      setAvailableEmployees(current => {
+        const ids = new Set(current.map(employee => employee.membershipId));
+        return [...current, ...(Array.isArray(data.memberships) ? data.memberships.filter((employee: AvailableEmployee) => !ids.has(employee.membershipId)) : [])];
+      });
+      setAvailableHasMore(Boolean(data.hasMore));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load more employees");
+    } finally { setLoadingAvailable(false); }
+  }, [base, availableEmployees.length, availableSearch, availableHasMore, loadingAvailable]);
+
   async function changeBranchAccess(membershipId: string, action: "add" | "remove") {
     if (action === "remove" && !window.confirm("Remove this employee's access to the current branch? Their access to other branches will remain unchanged.")) return;
     setBusy(true); setError(""); setNotice("");
@@ -207,11 +228,12 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
           <span>{availableEmployees.length} available in this result</span>
           <input value={availableSearch} onChange={event => setAvailableSearch(event.target.value)} placeholder="Search organization employees…" aria-label="Search employees without branch access" />
         </div>
-        {loadingAvailable ? <p className="employee-muted">Loading employees…</p> : availableEmployees.length === 0 ? <p className="employee-empty">No active organization employees are available to add to this branch.</p> : <div className="employee-branch-access-list">
+        {loadingAvailable && availableEmployees.length === 0 ? <p className="employee-muted">Loading employees…</p> : availableEmployees.length === 0 ? <p className="employee-empty">No active organization employees are available to add to this branch.</p> : <div className="employee-branch-access-list">
           {availableEmployees.map(employee => <div className="employee-branch-access-row" key={employee.membershipId}>
             <div><strong>{employee.displayName}</strong><small>{employee.email}</small><small>{employee.roles.length ? employee.roles.join(", ") : "No organization roles"} · {employee.otherBranchCount} other active branch assignments</small></div>
             <button type="button" className="employee-primary" disabled={busy} onClick={() => void changeBranchAccess(employee.membershipId, "add")}>Grant access</button>
           </div>)}
+          {availableHasMore && <div className="employee-load-more"><button type="button" onClick={() => void loadMoreAvailableEmployees()} disabled={loadingAvailable}>{loadingAvailable ? "Loading…" : "Load more employees"}</button></div>}
         </div>}
       </section>}
       <section className="employee-panel employee-invitations">
