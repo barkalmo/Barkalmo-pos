@@ -8,6 +8,7 @@ type Movement = { id: string; type: "PAID_IN" | "PAID_OUT"; amount: string; reas
 type Shift = { id: string; openingFloat: string; openedAt: string; movements: Movement[] };
 type Totals = { cashSales: string; nonCash: { method: string; amount: string }[]; paidIn: string; paidOut: string; expectedCash: string };
 type CloseResult = { expectedCash: string; countedCash: string; variance: string; cashSales: string };
+type ShiftHistory = { id: string; openedAt: string; closedAt: string | null; openingFloat: string; countedCash: string | null; expectedCash: string | null; variance: string | null; closingNote: string | null };
 const money = (v: string | number) => Number(v).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmt = (v: string) => new Date(v).toLocaleString();
 
@@ -15,6 +16,7 @@ export function Cashout({ organizationSlug, branchId }: { organizationSlug: stri
   const endpoint = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/cashout`, [organizationSlug, branchId]);
   const [shift, setShift] = useState<Shift | null>(null);
   const [totals, setTotals] = useState<Totals | null>(null);
+  const [history, setHistory] = useState<ShiftHistory[]>([]);
   const [openingFloat, setOpeningFloat] = useState("0.00");
   const [openingNote, setOpeningNote] = useState("");
   const [movementType, setMovementType] = useState<"PAID_IN" | "PAID_OUT">("PAID_OUT");
@@ -37,6 +39,7 @@ export function Cashout({ organizationSlug, branchId }: { organizationSlug: stri
       if (!response.ok) throw new Error(data.error || "Unable to load cashout");
       setShift(data.shift);
       setTotals(data.totals);
+      setHistory(Array.isArray(data.history) ? data.history : []);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load cashout"); }
     finally { setLoading(false); }
   }, [endpoint]);
@@ -50,7 +53,7 @@ export function Cashout({ organizationSlug, branchId }: { organizationSlug: stri
       if (!response.ok) throw new Error(data.error || "Cashout action failed");
       if (payload.action === "close") { setClosed(data.closed); setShift(null); setTotals(null); }
       setNotice(success);
-      if (payload.action !== "close") await load();
+      await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Cashout action failed"); }
     finally { setSaving(false); }
   }
@@ -110,5 +113,6 @@ export function Cashout({ organizationSlug, branchId }: { organizationSlug: stri
       </section>
     </>}
     {closed && <section className={styles.panel}><span className={styles.eyebrow}>SHIFT CLOSED</span><h2>Cash reconciliation result</h2><div className={styles.closeGrid}><div><span>Cash sales</span><strong>KES {money(closed.cashSales)}</strong></div><div><span>Expected cash</span><strong>KES {money(closed.expectedCash)}</strong></div><div><span>Counted cash</span><strong>KES {money(closed.countedCash)}</strong></div><div><span>Difference</span><strong>{Number(closed.variance) < 0 ? "Short" : Number(closed.variance) > 0 ? "Over" : "Balanced"} · KES {money(Math.abs(Number(closed.variance)))}</strong></div></div><button className={styles.primary} onClick={() => { setClosed(null); setOpeningFloat("0.00"); setCountedCash(""); setOpeningNote(""); setClosingNote(""); setNotice(""); }}>Start another shift</button></section>}
+    {history.length > 0 && <section className={styles.panel}><span className={styles.eyebrow}>CASH CONTROL / AUDIT TRAIL</span><h2>Recent closed shifts</h2><p className={styles.help}>Your 10 most recently closed shifts for this branch.</p><div className={styles.table}><table><thead><tr><th>Opened</th><th>Closed</th><th>Opening float</th><th>Expected</th><th>Counted</th><th>Variance</th></tr></thead><tbody>{history.map(item => <tr key={item.id}><td>{fmt(item.openedAt)}</td><td>{item.closedAt ? fmt(item.closedAt) : "—"}</td><td>KES {money(item.openingFloat)}</td><td>{item.expectedCash === null ? "—" : `KES ${money(item.expectedCash)}`}</td><td>{item.countedCash === null ? "—" : `KES ${money(item.countedCash)}`}</td><td>{item.variance === null ? "—" : `${Number(item.variance) < 0 ? "Short" : Number(item.variance) > 0 ? "Over" : "Balanced"} · KES ${money(Math.abs(Number(item.variance)))}`}</td></tr>)}</tbody></table></div></section>}
   </main>;
 }

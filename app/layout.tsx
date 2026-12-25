@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./design-system.css";
+import "./platform-foundation.css";
 
 export const metadata: Metadata = {
   title: "Barkalmo Cloud POS | Run your business. Grow with clarity.",

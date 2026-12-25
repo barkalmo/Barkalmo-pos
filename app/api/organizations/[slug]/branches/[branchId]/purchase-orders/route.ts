@@ -11,20 +11,50 @@ function originAllowed(request: NextRequest) {
   try { return new URL(origin).origin === request.nextUrl.origin; } catch { return false; }
 }
 
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
   const { slug, branchId } = await params;
+  const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
+  const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
+  const pageSize = 50;
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "purchasing.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const [orders, products] = await Promise.all([
+    const orderWhere: Prisma.PurchaseOrderWhereInput = {
+      organizationId: actor.organizationId, branchId: actor.branchId,
+      ...(search ? { OR: [
+        { orderNumber: { contains: search, mode: "insensitive" } },
+        { supplier: { name: { contains: search, mode: "insensitive" } } },
+      ] } : {}),
+    };
+    const [orders, total, products, statusGroups, overdueOrders] = await Promise.all([
       prisma.purchaseOrder.findMany({
-        where: { organizationId: actor.organizationId, branchId: actor.branchId },
-        orderBy: { createdAt: "desc" }, take: 100,
+        where: orderWhere,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize, take: pageSize,
         select: { id: true, orderNumber: true, status: true, notes: true, orderedAt: true, expectedAt: true, receivedAt: true, supplier: { select: { id: true, name: true } }, lines: { select: { id: true, orderedQuantity: true, receivedQuantity: true, unitCost: true, product: { select: { id: true, name: true, sku: true, unitOfMeasure: true } } } } },
       }),
+      prisma.purchaseOrder.count({ where: orderWhere }),
       prisma.product.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, unitOfMeasure: true, quantityScale: true, trackInventory: true } }),
+      prisma.purchaseOrder.groupBy({
+        by: ["status"],
+        where: { organizationId: actor.organizationId, branchId: actor.branchId },
+        _count: { _all: true },
+      }),
+      prisma.purchaseOrder.count({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, status: { in: ["ORDERED", "PARTIALLY_RECEIVED"] }, expectedAt: { lt: new Date() } },
+      }),
     ]);
+    const statusCounts = Object.fromEntries(statusGroups.map(group => [group.status, group._count._all]));
     return NextResponse.json({
+      page, pageSize, total, hasMore: page * pageSize < total,
+      summary: {
+        total: Object.values(statusCounts).reduce((sum, count) => sum + count, 0),
+        open: (statusCounts.ORDERED || 0) + (statusCounts.PARTIALLY_RECEIVED || 0),
+        overdue: overdueOrders,
+        byStatus: statusCounts,
+      },
       orders: orders.map(o => ({ ...o, orderedAt: o.orderedAt?.toISOString() ?? null, expectedAt: o.expectedAt?.toISOString() ?? null, receivedAt: o.receivedAt?.toISOString() ?? null, lines: o.lines.map(l => ({ ...l, orderedQuantity: l.orderedQuantity.toString(), receivedQuantity: l.receivedQuantity.toString(), unitCost: l.unitCost.toString() })) })),
       products,
     });

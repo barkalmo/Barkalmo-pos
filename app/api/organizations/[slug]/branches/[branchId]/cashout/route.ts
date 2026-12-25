@@ -42,11 +42,28 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     if (!hasPermission(actor.permissions, "sales.read") && !hasPermission(actor.permissions, "sales.create") && !hasPermission(actor.permissions, "finance.read") && !hasPermission(actor.permissions, "finance.manage")) {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
-    const shift = await prisma.cashierShift.findFirst({
-      where: { organizationId: actor.organizationId, branchId: actor.branchId, cashierUserId: actor.userId, status: "OPEN" },
-      include: { movements: { orderBy: { createdAt: "desc" }, take: 50 } },
-    });
-    if (!shift) return NextResponse.json({ shift: null, totals: null });
+    const [shift, history] = await Promise.all([
+      prisma.cashierShift.findFirst({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, cashierUserId: actor.userId, status: "OPEN" },
+        include: { movements: { orderBy: { createdAt: "desc" }, take: 50 } },
+      }),
+      prisma.cashierShift.findMany({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, cashierUserId: actor.userId, status: "CLOSED" },
+        orderBy: [{ closedAt: "desc" }, { id: "desc" }],
+        take: 10,
+        select: { id: true, openedAt: true, closedAt: true, openingFloat: true, countedCash: true, expectedCash: true, variance: true, closingNote: true },
+      }),
+    ]);
+    const recentShifts = history.map(item => ({
+      ...item,
+      openingFloat: item.openingFloat.toString(),
+      countedCash: item.countedCash?.toString() ?? null,
+      expectedCash: item.expectedCash?.toString() ?? null,
+      variance: item.variance?.toString() ?? null,
+      openedAt: item.openedAt.toISOString(),
+      closedAt: item.closedAt?.toISOString() ?? null,
+    }));
+    if (!shift) return NextResponse.json({ shift: null, totals: null, history: recentShifts });
     const payments = await prisma.payment.groupBy({
       by: ["method"],
       where: { sale: { cashierShiftId: shift.id, status: "COMPLETED" } },
@@ -66,6 +83,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({
       shift: serialize(shift),
       totals: { cashSales: cashSales.toString(), nonCash, paidIn: paidIn.toString(), paidOut: paidOut.toString(), expectedCash: expectedCash.toString() },
+      history: recentShifts,
     });
   } catch (error) { return errorResponse(error, "Unable to load cashier cashout"); }
 }

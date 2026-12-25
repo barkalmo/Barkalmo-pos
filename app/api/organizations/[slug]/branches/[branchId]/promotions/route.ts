@@ -21,17 +21,36 @@ function failure(error: unknown, fallback: string) {
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
   const { slug, branchId } = await params;
+  const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
+  const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+    return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
+  }
+  const pageSize = 50;
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "promotions.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const promotions = await prisma.promotion.findMany({
-      where: { organizationId: actor.organizationId },
-      orderBy: [{ active: "desc" }, { startsAt: "desc" }],
-      include: { _count: { select: { redemptions: true } } },
-    });
-    return NextResponse.json({ promotions: promotions.map(p => ({
+    const where: Prisma.PromotionWhereInput = {
+      organizationId: actor.organizationId,
+      ...(search ? { OR: [
+        { name: { contains: search, mode: "insensitive" } },
+        { code: { contains: search, mode: "insensitive" } },
+      ] } : {}),
+    };
+    const [promotions, total] = await Promise.all([
+      prisma.promotion.findMany({
+        where,
+        orderBy: [{ active: "desc" }, { startsAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: { _count: { select: { redemptions: true } } },
+      }),
+      prisma.promotion.count({ where }),
+    ]);
+    return NextResponse.json({ page, pageSize, total, hasMore: page * pageSize < total, promotions: promotions.map(p => ({
       id: p.id, name: p.name, code: p.code, discountType: p.discountType,
       discountValue: p.discountValue.toString(), minimumSubtotal: p.minimumSubtotal.toString(),
       maximumDiscount: p.maximumDiscount?.toString() ?? null, startsAt: p.startsAt.toISOString(),

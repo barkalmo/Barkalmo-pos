@@ -15,6 +15,10 @@ const localDateTime = (date: Date) => new Date(date.getTime() - date.getTimezone
 export function Promotions({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
   const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/promotions`, [organizationSlug, branchId]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [search, setSearch] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalPromotions, setTotalPromotions] = useState(0);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [discountType, setDiscountType] = useState<"PERCENTAGE" | "FIXED_AMOUNT">("PERCENTAGE");
@@ -32,15 +36,39 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
   const load = useCallback(async () => {
     setError("");
     try {
-      const response = await fetch(base, { cache: "no-store" });
+      const params = new URLSearchParams({ page: "1" });
+      if (search.trim()) params.set("q", search.trim());
+      const response = await fetch(`${base}?${params.toString()}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load promotions");
       setPromotions(data.promotions || []);
+      setHasMore(Boolean(data.hasMore));
+      setTotalPromotions(Number(data.total) || 0);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load promotions");
     } finally { setLoading(false); }
-  }, [base]);
-  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+  }, [base, search]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true); setError("");
+    try {
+      const params = new URLSearchParams({ page: String(Math.floor(promotions.length / 50) + 1) });
+      if (search.trim()) params.set("q", search.trim());
+      const response = await fetch(`${base}?${params.toString()}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load more promotions");
+      setPromotions(current => {
+        const ids = new Set(current.map(promotion => promotion.id));
+        return [...current, ...(Array.isArray(data.promotions) ? data.promotions.filter((promotion: Promotion) => !ids.has(promotion.id)) : [])];
+      });
+      setHasMore(Boolean(data.hasMore));
+      setTotalPromotions(Number(data.total) || 0);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load more promotions");
+    } finally { setLoadingMore(false); }
+  }, [base, promotions.length, search, loadingMore, hasMore]);
 
   async function createPromotion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,7 +114,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
     <main className={styles.page}>
       <header className={styles.header}>
         <div><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/checkout`} className={styles.back}>← Back to checkout</Link><p className={styles.eyebrow}>ORGANIZATION SALES TOOLS</p><h1>Promotions & offers</h1><p className={styles.subtitle}>Create discount codes, set eligibility rules and monitor redemptions across your organization.</p></div>
-        <div className={styles.headerMeta}><strong>{promotions.length}</strong><span>promotion rules</span></div>
+        <div className={styles.headerMeta}><strong>{totalPromotions}</strong><span>promotion rules</span></div>
       </header>
       {error && <div className={styles.error} role="alert">{error}</div>}
       {notice && <div className={styles.success} role="status">{notice}</div>}
@@ -114,6 +142,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
         </section>
         <section className={styles.listCard}>
           <div className={styles.sectionHeading}><span className={styles.eyebrow}>OFFER REGISTER</span><h2>Organization promotions</h2><p>Promotion codes can be applied during branch checkout.</p></div>
+          <div className={styles.directoryTools}><span>{promotions.length} loaded · {totalPromotions} total</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search promotion name or code…" aria-label="Search promotions" /></div>
           {loading ? <div className={styles.empty}>Loading promotions…</div> : promotions.length === 0 ? <div className={styles.empty}>No promotions created yet. Create the first offer using the form.</div> :
             <div className={styles.list}>{promotions.map(promotion => {
               const expired = promotion.endsAt ? new Date(promotion.endsAt) < new Date() : false;
@@ -128,6 +157,7 @@ export function Promotions({ organizationSlug, branchId }: { organizationSlug: s
                 <button type="button" className={styles.toggle} onClick={() => void togglePromotion(promotion)}>{promotion.active ? "Deactivate offer" : "Activate offer"}</button>
               </article>;
             })}</div>}
+          {hasMore && <div className={styles.loadMore}><button type="button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : `Load more promotions · ${Math.max(0, totalPromotions - promotions.length)} remaining`}</button></div>}
         </section>
       </div>
       <p className={styles.note}>Offers in this release are organization-wide coupon codes. Automatic offers, branch-specific targeting, product exclusions, customer-specific eligibility, stacking priorities and campaign messaging are not yet included.</p>

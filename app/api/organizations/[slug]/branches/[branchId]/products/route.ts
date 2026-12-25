@@ -31,6 +31,13 @@ export async function GET(
   { params }: { params: Promise<{ slug: string; branchId: string }> },
 ) {
   const { slug, branchId } = await params;
+  const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
+  const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+    return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
+  }
+  const pageSize = 50;
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "products.read")) {
@@ -39,9 +46,21 @@ export async function GET(
     const now = new Date();
     const today = new Date(now);
     today.setUTCHours(0, 0, 0, 0);
-    const products = await prisma.product.findMany({
-      where: { organizationId: actor.organizationId, status: { not: "ARCHIVED" } },
+    const where: Prisma.ProductWhereInput = {
+      organizationId: actor.organizationId,
+      status: { not: "ARCHIVED" },
+      ...(search ? { OR: [
+        { name: { contains: search, mode: "insensitive" } },
+        { sku: { contains: search, mode: "insensitive" } },
+        { codes: { some: { value: { contains: search, mode: "insensitive" } } } },
+      ] } : {}),
+    };
+    const [products, total] = await Promise.all([
+      prisma.product.findMany({
+      where,
       orderBy: [{ name: "asc" }, { sku: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
       select: {
         id: true, name: true, sku: true, description: true, unitPrice: true,
         unitOfMeasure: true, quantityScale: true, trackInventory: true, status: true,
@@ -56,9 +75,12 @@ export async function GET(
           select: { quantity: true },
         },
       },
-    });
+      }),
+      prisma.product.count({ where }),
+    ]);
     return NextResponse.json({
       branchId: actor.branchId,
+      page, pageSize, total, hasMore: page * pageSize < total,
       products: products.map((product) => ({
         ...product,
         unitPrice: product.unitPrice.toString(),

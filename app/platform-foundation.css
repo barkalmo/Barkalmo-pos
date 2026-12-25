@@ -1,0 +1,98 @@
+/* Barkalmo shared platform foundation.
+   Loaded after legacy page styles so shared tokens and controls stay consistent. */
+:root {
+  color-scheme: light;
+  --bk-ink: #17372b;
+  --bk-ink-soft: #40594a;
+  --bk-muted: #78877d;
+  --bk-line: #e4ebe4;
+  --bk-canvas: #f5f7f3;
+  --bk-paper: #fff;
+  --bk-forest: #173e30;
+  --bk-forest-strong: #205b40;
+  --bk-mint: #baf0d0;
+  --bk-accent: #28764e;
+  --bk-accent-soft: #eaf5ed;
+  --bk-danger: #a84e4e;
+  --bk-radius-sm: 8px;
+  --bk-radius-md: 12px;
+  --bk-radius-lg: 17px;
+  --bk-shadow-card: 0 5px 18px rgba(24, 59, 39, .045);
+  --font-body: "DM Sans", system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "DM Sans", system-ui, sans-serif;
+}
+html { background: var(--bk-canvas); }
+body { background: var(--bk-canvas); color: var(--bk-ink); font-family: var(--font-body); }
+button, input, select, textarea { font: inherit; }
+button, [role="button"] { cursor: pointer; }
+button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+:focus-visible { outline: 3px solid rgba(40, 118, 78, .38); outline-offset: 2px; }
+::selection { color: var(--bk-forest); background: #c9f0d7; }
+
+/* Consistent workspace frame */
+.app-shell { min-height: 100vh; background: var(--bk-canvas); }
+.sidebar { flex: 0 0 264px; width: 264px; background: var(--bk-forest); }
+.main-area { min-width: 0; background: var(--bk-canvas); }
+.topbar { position: sticky; top: 0; z-index: 20; min-height: 70px; background: rgba(255,255,255,.94); border-bottom: 1px solid var(--bk-line); backdrop-filter: blur(14px); }
+.page-content, .module-page { width: min(100%, 1500px); margin-inline: auto; }
+.metric-card, .surface-card, .module-card, .employee-panel, .application-form-card, .platform-application-card {
+  border-color: var(--bk-line);
+  border-radius: var(--bk-radius-lg);
+  box-shadow: var(--bk-shadow-card);
+}
+.metric-card, .surface-card, .module-card { background: var(--bk-paper); }
+
+/* Shared controls across all operational modules */
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+  max-width: 100%;
+  border: 1px solid #dce6dd;
+  border-radius: var(--bk-radius-sm);
+  color: var(--bk-ink);
+  background: #fff;
+}
+input::placeholder, textarea::placeholder { color: #98a69b; }
+input:focus, select:focus, textarea:focus {
+  border-color: #6b9a78 !important;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(40, 118, 78, .11);
+}
+button:not(.icon-button):not(:disabled) { transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+table { width: 100%; }
+th { color: #697a6e; font-size: 10px; font-weight: 750; letter-spacing: .045em; }
+td { color: #4b6152; }
+a { text-underline-offset: 3px; }
+
+/* Public and authentication surfaces share the same brand palette */
+.auth-brand-panel { background-color: var(--bk-forest); }
+.auth-submit, .employee-primary, .application-form>button, .platform-approve {
+  background: var(--bk-accent);
+}
+.auth-submit:hover:not(:disabled), .employee-primary:hover:not(:disabled), .application-form>button:hover:not(:disabled), .platform-approve:hover:not(:disabled) {
+  background: #1f6542;
+}
+.marketing-brand-mark { background: var(--bk-forest); }
+.marketing-nav-cta, .marketing-button-primary { background: var(--bk-accent); }
+
+/* Responsive shell: keep every service usable on tablet and mobile */
+@media (max-width: 900px) {
+  .sidebar { flex-basis: 226px; width: 226px; }
+  .topbar { padding-inline: 20px; }
+}
+@media (max-width: 720px) {
+  .app-shell { display: block; }
+  .sidebar { width: 100%; min-height: auto; padding: 12px 14px; }
+  .sidebar .side-nav { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; }
+  .sidebar .nav-caption, .sidebar .sidebar-bottom, .sidebar .help-card { display: none; }
+  .sidebar .nav-link { flex: 0 0 auto; min-height: 36px; white-space: nowrap; }
+  .topbar { position: relative; min-height: 58px; padding-inline: 14px; }
+  .page-content { padding: 20px 14px 24px; }
+  .module-page { padding: 24px 14px; }
+  .employee-admin { padding-inline: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+.module-route-note { display: grid; gap: 8px; width: min(100%, 680px); margin-top: 22px; padding: 16px 18px; border: 1px solid var(--bk-line); border-radius: var(--bk-radius-md); background: #fff; box-shadow: var(--bk-shadow-card); }
+.module-route-note strong { color: var(--bk-ink); font-size: 13px; }
+.module-route-note code { display: block; overflow-wrap: anywhere; padding: 9px 11px; border-radius: 7px; background: var(--bk-canvas); color: var(--bk-forest-strong); font-size: 12px; }
+.module-route-note p { margin: 0; color: var(--bk-muted); font-size: 12px; line-height: 1.6; }

@@ -26,9 +26,16 @@ export default async function WorkspaceModulePage({
         <span className="eyebrow">WORKSPACE MODULE</span>
         <h1>{item.name}</h1>
         <p>{item.summary}</p>
-        <span className={item.implementation === "UI foundation" ? "module-status status-foundation" : "module-status"}>
-          {item.implementation === "UI foundation" ? "Design foundation available" : "Implementation pending"}
+        <span className={item.implementation === "Operational screen" ? "module-status status-foundation" : "module-status"}>
+          {item.implementation === "Operational screen" ? "Operational screen available · workspace required" : item.implementation === "UI foundation" ? "UI foundation only" : "Implementation pending"}
         </span>
+        {item.operationalPath ? (
+          <div className="module-route-note">
+            <strong>Operational screen route</strong>
+            <code>{`/organizations/[slug]/branches/[branchId]/${item.operationalPath}`}</code>
+            <p>Open this route from an active organization and branch. This overview page is not the operational service.</p>
+          </div>
+        ) : null}
       </section>
       <section className="module-capabilities">
         <div>
