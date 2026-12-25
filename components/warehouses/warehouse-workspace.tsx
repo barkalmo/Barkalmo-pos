@@ -150,7 +150,7 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
     </section>}
     {selected && <section className={styles.panel}>
       <div className={styles.heading}><div><p className={styles.eyebrow}>INTERNAL STOCK MOVEMENT</p><h2>Transfer to another warehouse</h2></div></div>
-      {transferDestinations.length === 0 ? <p className={styles.empty}>No other active warehouse is available in your assigned branches. Transfers are permission-controlled and preserve lot lineage.</p>} : <form className={styles.movementForm} onSubmit={transferStock}>
+      {transferDestinations.length === 0 ? <p className={styles.empty}>No other active warehouse is available in your assigned branches. Transfers are permission-controlled and preserve lot lineage.</p> : <form className={styles.movementForm} onSubmit={transferStock}>
         <div className={styles.fields}>
           <label>Destination warehouse *<select required value={destinationWarehouseId} onChange={e => setDestinationWarehouseId(e.target.value)}><option value="">Choose destination</option>{transferDestinations.map(w => <option key={w.id} value={w.id}>{w.branch.name} ({w.branch.code}) · {w.name} ({w.code})</option>)}</select></label>
           <label>Product *<select required value={transferProductId} onChange={e => setTransferProductId(e.target.value)}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
