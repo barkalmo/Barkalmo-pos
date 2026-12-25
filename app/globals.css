@@ -586,3 +586,17 @@ a { color: inherit; text-decoration: none; }
 .platform-security-events p{margin:4px 0;color:#66796b;font-size:10px}
 .platform-security-events small,.platform-security-events time{color:#8b988f;font-size:9px}
 @media(max-width:700px){.platform-security-heading{align-items:stretch;flex-direction:column}.platform-security-heading input{width:100%}.platform-security-events article{flex-direction:column}}
+
+
+.platform-warehouse-organization{margin-top:14px;padding:18px;border:1px solid #e4ece5;border-radius:12px;background:#fff}
+.platform-warehouse-organization h2{margin:6px 0 3px;color:#284c37;font:800 18px var(--font-display)}
+.platform-warehouse-organization>div:first-child>small{color:#87938b;font-size:10px}
+.platform-warehouse-organization>p{color:#829087;font-size:11px}
+.platform-warehouse-branches{display:grid;gap:8px;margin-top:14px}
+.platform-warehouse-branch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #edf1ed;border-radius:9px}
+.platform-warehouse-branch strong,.platform-warehouse-branch small{display:block}
+.platform-warehouse-branch strong{color:#365541;font-size:11px}
+.platform-warehouse-branch small{margin-top:4px;color:#87938b;font-size:9px}
+.platform-warehouse-branch a{color:#356b48;font-size:10px;font-weight:800;text-decoration:none}
+.platform-warehouse-branch a:hover{text-decoration:underline}
+@media(max-width:560px){.platform-warehouse-branch{align-items:flex-start;flex-direction:column}}

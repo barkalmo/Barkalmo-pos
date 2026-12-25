@@ -28,6 +28,11 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
   const [unitCost, setUnitCost] = useState("");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
+  const [destinationWarehouseId, setDestinationWarehouseId] = useState("");
+  const [transferProductId, setTransferProductId] = useState("");
+  const [transferQuantity, setTransferQuantity] = useState("");
+  const [transferReference, setTransferReference] = useState("");
+  const [transferNote, setTransferNote] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -47,6 +52,8 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
   const selected = warehouses.find(w => w.id === selectedId);
   const selectedProduct = products.find(p => p.id === productId);
   const totalItems = selected?.balances.length ?? 0;
+  const transferDestinations = warehouses.filter(w => w.id !== selectedId && w.status === "ACTIVE");
+  const transferProduct = products.find(p => p.id === transferProductId);
 
   async function createWarehouse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
@@ -74,6 +81,20 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
       setQuantity(""); setLotCode(""); setExpiryDate(""); setUnitCost(""); setReference(""); setNote("");
       await load();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Warehouse movement could not be recorded"); }
+    finally { setSaving(false); }
+  }
+
+  async function transferStock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!selected) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${endpoint}/${encodeURIComponent(selected.id)}/transfers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ destinationWarehouseId, productId: transferProductId, quantity: transferQuantity, idempotencyKey: crypto.randomUUID(), ...(transferReference ? { reference: transferReference } : {}), ...(transferNote ? { note: transferNote } : {}) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Warehouse transfer could not be completed");
+      setNotice(`Transfer completed. Dispatch ${data.transfer.dispatchId} recorded${data.transfer.receiptId ? ` and receipt ${data.transfer.receiptId} recorded` : ""}.`);
+      setTransferQuantity(""); setTransferReference(""); setTransferNote("");
+      await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Warehouse transfer could not be completed"); }
     finally { setSaving(false); }
   }
 
@@ -117,6 +138,19 @@ export function WarehouseWorkspace({ organizationSlug, branchId }: { organizatio
         <label className={styles.note}>Notes<textarea rows={2} maxLength={500} value={note} onChange={e => setNote(e.target.value)} placeholder="Optional receiving or dispatch note" /></label>
         <div className={styles.actions}><span>{type === "RECEIPT" ? "Requires purchasing.manage. Receipt lots remain separate from branch sale stock." : "Requires inventory.transfer. Dispatch adds stock to this branch and preserves lot expiry lineage."}</span><button className={styles.primary} disabled={saving || !productId || !quantity}>{saving ? "Recording…" : type === "RECEIPT" ? "Record receipt" : "Dispatch to branch"}</button></div>
       </form>
+    </section>}
+    {selected && <section className={styles.panel}>
+      <div className={styles.heading}><div><p className={styles.eyebrow}>INTERNAL STOCK MOVEMENT</p><h2>Transfer to another warehouse</h2></div></div>
+      {transferDestinations.length === 0 ? <p className={styles.empty}>Create another active warehouse in this branch to enable an internal transfer here. Transfers are permission-controlled and preserve lot lineage.</p> : <form className={styles.movementForm} onSubmit={transferStock}>
+        <div className={styles.fields}>
+          <label>Destination warehouse *<select required value={destinationWarehouseId} onChange={e => setDestinationWarehouseId(e.target.value)}><option value="">Choose destination</option>{transferDestinations.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>
+          <label>Product *<select required value={transferProductId} onChange={e => setTransferProductId(e.target.value)}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
+          <label>Quantity *<input required type="number" min="0.001" step={transferProduct ? 1 / (10 ** transferProduct.quantityScale) : "0.001"} value={transferQuantity} onChange={e => setTransferQuantity(e.target.value)} placeholder="Enter quantity" /></label>
+          <label>Transfer reference<input maxLength={100} value={transferReference} onChange={e => setTransferReference(e.target.value)} placeholder="Optional transfer note / ref" /></label>
+        </div>
+        <label className={styles.note}>Notes<textarea rows={2} maxLength={500} value={transferNote} onChange={e => setTransferNote(e.target.value)} placeholder="Optional transfer notes" /></label>
+        <div className={styles.actions}><span>Consumes source lots FEFO, carries expiry and cost lineage, and records paired dispatch/receipt movements atomically. Requires inventory.transfer.</span><button className={styles.primary} disabled={saving || !destinationWarehouseId || !transferProductId || !transferQuantity}>{saving ? "Transferring…" : "Transfer stock"}</button></div>
+      </form>}
     </section>}
     {selected && <section className={styles.panel}>
       <div className={styles.heading}><div><p className={styles.eyebrow}>AVAILABLE WAREHOUSE STOCK</p><h2>Balances</h2></div><button className={styles.secondary} onClick={() => { setLoading(true); void load(); }} disabled={loading}>Refresh</button></div>
