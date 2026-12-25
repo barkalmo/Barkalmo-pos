@@ -138,6 +138,8 @@ model User {
   sessions      AuthSession[]
   sentEmployeeInvitations EmployeeInvitation[] @relation("EmployeeInvitationSender")
   platformAdminGrant PlatformAdminGrant?
+  platformSecurityEventsAsActor PlatformSecurityEvent[] @relation("PlatformSecurityEventActor")
+  platformSecurityEventsAsTarget PlatformSecurityEvent[] @relation("PlatformSecurityEventTarget")
   reviewedOrganizationApplications OrganizationApplication[] @relation("OrganizationApplicationReviewer")
   openedCashierShifts CashierShift[] @relation("CashierShiftOpenedBy")
   cashierShifts CashierShift[] @relation("CashierShiftCashier")
@@ -679,6 +681,22 @@ model PlatformAdminGrant {
   revokedAt DateTime?
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([revokedAt])
+}
+
+model PlatformSecurityEvent {
+  id             String   @id @default(cuid())
+  actorUserId    String
+  targetUserId   String?
+  sessionId      String?
+  action         String
+  metadata       Json?
+  actor          User     @relation("PlatformSecurityEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  targetUser     User?    @relation("PlatformSecurityEventTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([sessionId])
 }
 
 model OrganizationApplication {
