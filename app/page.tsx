@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getCurrentSession } from "@/lib/auth/session";
+import { prisma } from "@/lib/prisma";
 
 const capabilities = [
   { number: "01", title: "Sell with confidence", text: "A focused point-of-sale workspace for recording sales, customers, discounts and checkout activity.", tag: "POINT OF SALE" },
@@ -16,7 +19,32 @@ const steps = [
   { n: "04", title: "Bring your team and products", text: "Configure branches, employees, catalogue, stock and customer workflows." },
 ];
 
-export default function Home() {
+export default async function Home() {
+  const session = await getCurrentSession();
+  if (session) {
+    const now = new Date();
+    const membership = await prisma.membership.findFirst({
+      where: {
+        userId: session.user.id,
+        status: "ACTIVE",
+        startsAt: { lte: now },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      include: {
+        organization: { select: { slug: true } },
+        branches: {
+          include: { branch: { select: { id: true, status: true } } },
+        },
+      },
+    });
+    const branch = membership?.branches.find(
+      (assignment) => assignment.branch.status === "ACTIVE",
+    )?.branch;
+    if (membership && branch) {
+      redirect(`/organizations/${membership.organization.slug}/branches/${branch.id}/checkout`);
+    }
+  }
+
   return (
     <main className="marketing-site">
       <header className="marketing-nav">
