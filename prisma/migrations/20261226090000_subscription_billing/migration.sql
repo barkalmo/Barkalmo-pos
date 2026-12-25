@@ -12,13 +12,14 @@ CREATE TABLE "SubscriptionPlan" (
   "currencyCode" VARCHAR(3) NOT NULL DEFAULT 'KES',
   "maxBranches" INTEGER,
   "maxUsers" INTEGER,
+  "invoiceDueDays" INTEGER NOT NULL DEFAULT 7,
   "active" BOOLEAN NOT NULL DEFAULT true,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "SubscriptionPlan_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "SubscriptionPlan_monthlyPrice_check" CHECK ("monthlyPrice" >= 0),
   CONSTRAINT "SubscriptionPlan_annualPrice_check" CHECK ("annualPrice" >= 0),
-  CONSTRAINT "SubscriptionPlan_limits_check" CHECK (("maxBranches" IS NULL OR "maxBranches" > 0) AND ("maxUsers" IS NULL OR "maxUsers" > 0))
+  CONSTRAINT "SubscriptionPlan_limits_check" CHECK (("maxBranches" IS NULL OR "maxBranches" > 0) AND ("maxUsers" IS NULL OR "maxUsers" > 0) AND "invoiceDueDays" BETWEEN 0 AND 90)
 );
 CREATE UNIQUE INDEX "SubscriptionPlan_code_key" ON "SubscriptionPlan"("code");
 
@@ -67,6 +68,7 @@ CREATE TABLE "SubscriptionInvoice" (
 );
 CREATE UNIQUE INDEX "SubscriptionInvoice_organizationId_id_key" ON "SubscriptionInvoice"("organizationId","id");
 CREATE UNIQUE INDEX "SubscriptionInvoice_organizationId_invoiceNumber_key" ON "SubscriptionInvoice"("organizationId","invoiceNumber");
+CREATE UNIQUE INDEX "SubscriptionInvoice_organizationId_subscriptionId_periodStart_periodEnd_key" ON "SubscriptionInvoice"("organizationId","subscriptionId","periodStart","periodEnd");
 CREATE INDEX "SubscriptionInvoice_organizationId_status_dueAt_idx" ON "SubscriptionInvoice"("organizationId","status","dueAt");
 ALTER TABLE "SubscriptionInvoice" ADD CONSTRAINT "SubscriptionInvoice_organizationId_fkey"
   FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
