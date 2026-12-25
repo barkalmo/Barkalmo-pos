@@ -177,6 +177,35 @@ export async function POST(
         select: { id: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
       });
 
+      let loyaltyAdjustmentCount = 0;
+      if (sale.customerId && sale.grandTotal.isPositive()) {
+        const originalLoyaltyEntries = await tx.loyaltyTransaction.findMany({
+          where: { saleId: sale.id, type: { in: ["EARN", "REDEEM"] } },
+          select: { id: true, type: true, points: true },
+        });
+        const cumulativeRefund = alreadyRefunded.plus(calculated);
+        for (const original of originalLoyaltyEntries) {
+          const originalPoints = Math.abs(original.points);
+          const previousTarget = new Prisma.Decimal(originalPoints).mul(alreadyRefunded).div(sale.grandTotal)
+            .toDecimalPlaces(0, Prisma.Decimal.ROUND_FLOOR).toNumber();
+          const nextTarget = cumulativeRefund.greaterThanOrEqualTo(sale.grandTotal)
+            ? originalPoints
+            : new Prisma.Decimal(originalPoints).mul(cumulativeRefund).div(sale.grandTotal)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_FLOOR).toNumber();
+          const adjustment = nextTarget - previousTarget;
+          if (adjustment <= 0) continue;
+          await tx.loyaltyTransaction.create({
+            data: {
+              organizationId: actor.organizationId, customerId: sale.customerId, saleId: sale.id,
+              type: "ADJUSTMENT", points: original.type === "EARN" ? -adjustment : adjustment,
+              note: "Return " + reference + " reversal of " + original.type + " points",
+              idempotencyKey: "SALE_RETURN:" + record.id + ":" + original.id,
+            },
+          });
+          loyaltyAdjustmentCount += 1;
+        }
+      }
+
       for (const item of requested) {
         if (!item.line.product.trackInventory) continue;
         await tx.inventoryBalance.upsert({
@@ -252,7 +281,7 @@ export async function POST(
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
           action: "sale.return.processed", entityType: "SaleReturn", entityId: record.id,
-          metadata: { saleId: sale.id, receiptNo: sale.receiptNo, reference, refundMethod, refundAmount: calculated.toString(), lineCount: requested.length, fullyReturned },
+          metadata: { saleId: sale.id, receiptNo: sale.receiptNo, reference, refundMethod, refundAmount: calculated.toString(), lineCount: requested.length, fullyReturned, loyaltyAdjustmentCount },
         },
       });
       return { record, replayed: false };
