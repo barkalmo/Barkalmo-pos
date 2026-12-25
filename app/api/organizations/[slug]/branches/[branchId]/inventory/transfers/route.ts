@@ -16,8 +16,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "inventory.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const membership = await prisma.membership.findUnique({ where: { id: actor.membershipId }, include: { branches: { select: { branchId: true } } } });
+    const assignedBranchIds = membership?.branches.map(item => item.branchId) ?? [];
     const [branches, products, transfers] = await Promise.all([
-      prisma.branch.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", NOT: { id: actor.branchId } }, orderBy: { name: "asc" }, select: { id: true, name: true, code: true } }),
+      prisma.branch.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", id: { in: assignedBranchIds.filter(id => id !== actor.branchId) } }, orderBy: { name: "asc" }, select: { id: true, name: true, code: true } }),
       prisma.product.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE", trackInventory: true }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, quantityScale: true, unitOfMeasure: true } }),
       prisma.inventoryTransfer.findMany({
         where: { organizationId: actor.organizationId, OR: [{ sourceBranchId: actor.branchId }, { destinationBranchId: actor.branchId }] },
