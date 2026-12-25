@@ -24,7 +24,7 @@ function failure(error: unknown, fallback: string) {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
   const { slug, branchId } = await params;
   const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
-  const page = /^\\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
   const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
   if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
     return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
