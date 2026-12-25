@@ -84,20 +84,26 @@ export async function POST(
     if (!hasPermission(actor.permissions, "sales.refund")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     const existing = await prisma.saleReturn.findUnique({
       where: { organizationId_idempotencyKey: { organizationId: actor.organizationId, idempotencyKey } },
-      select: { id: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
+      select: { id: true, saleId: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
     });
-    if (existing) return NextResponse.json({ saleReturn: serialize(existing), replayed: true });
+    if (existing) {
+      if (existing.saleId !== saleId) return NextResponse.json({ error: "This request key was already used for another receipt." }, { status: 409 });
+      return NextResponse.json({ saleReturn: serialize(existing), replayed: true });
+    }
 
     const result = await prisma.$transaction(async tx => {
       const replay = await tx.saleReturn.findUnique({
         where: { organizationId_idempotencyKey: { organizationId: actor.organizationId, idempotencyKey } },
-        select: { id: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
+        select: { id: true, saleId: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
       });
-      if (replay) return { record: replay, replayed: true };
+      if (replay) {
+        if (replay.saleId !== saleId) throw new Error("IDEMPOTENCY_KEY_REUSED");
+        return { record: replay, replayed: true };
+      }
 
       const sale = await tx.sale.findFirst({
         where: { id: saleId, branchId: actor.branchId },
-        include: { lines: { include: { product: { select: { id: true, name: true, trackInventory: true } }, lotAllocations: { include: { lot: { select: { id: true, remainingQuantity: true, lotCode: true } } } } } },
+        include: { lines: { include: { product: { select: { id: true, name: true, trackInventory: true, quantityScale: true } }, lotAllocations: { include: { lot: { select: { id: true, remainingQuantity: true, lotCode: true } } } } } },
       });
       if (!sale) throw new Error("SALE_NOT_FOUND");
       if (sale.status !== "COMPLETED" && sale.status !== "PARTIALLY_REFUNDED") throw new Error("SALE_NOT_RETURNABLE");
@@ -106,7 +112,7 @@ export async function POST(
       const requested = [...quantities.entries()].map(([saleLineId, quantity]) => {
         const line = saleLineById.get(saleLineId);
         if (!line) throw new Error("RETURN_LINE_NOT_IN_SALE");
-        if (quantity.decimalPlaces() > 3) throw new Error("RETURN_QUANTITY_PRECISION");
+        if (quantity.decimalPlaces() > line.product.quantityScale) throw new Error("RETURN_QUANTITY_PRECISION");
         return { line, quantity };
       });
 
@@ -132,10 +138,29 @@ export async function POST(
         return oldQty.plus(newQty).equals(line.quantity);
       });
       const ratio = sale.subtotal.isPositive() ? sale.grandTotal.div(sale.subtotal) : new Prisma.Decimal(0);
-      let calculated = requested.reduce((sum, item) => sum.plus(item.line.lineTotal.mul(item.quantity).div(item.line.quantity).mul(ratio).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)), new Prisma.Decimal(0));
-      if (allLinesFullyReturned) calculated = remainingRefund;
-      if (calculated.greaterThan(remainingRefund)) calculated = remainingRefund;
-      if (!calculated.isPositive()) throw new Error("REFUND_AMOUNT_INVALID");
+      const grossShares = requested.map(item => item.line.lineTotal.mul(item.quantity).div(item.line.quantity).mul(ratio));
+      const grossTotal = grossShares.reduce((sum, amount) => sum.plus(amount), new Prisma.Decimal(0));
+      const lineRefunds: Prisma.Decimal[] = [];
+      let allocatedRefund = new Prisma.Decimal(0);
+      for (let index = 0; index < requested.length; index += 1) {
+        let amount: Prisma.Decimal;
+        if (allLinesFullyReturned && index === requested.length - 1) {
+          amount = remainingRefund.minus(allocatedRefund);
+        } else if (allLinesFullyReturned && grossTotal.isPositive()) {
+          amount = grossShares[index].div(grossTotal).mul(remainingRefund).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        } else {
+          amount = grossShares[index].toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        }
+        lineRefunds.push(amount);
+        allocatedRefund = allocatedRefund.plus(amount);
+      }
+      if (allocatedRefund.greaterThan(remainingRefund)) {
+        const excess = allocatedRefund.minus(remainingRefund);
+        lineRefunds[lineRefunds.length - 1] = lineRefunds[lineRefunds.length - 1].minus(excess);
+        allocatedRefund = remainingRefund;
+      }
+      const calculated = allocatedRefund;
+      if (!calculated.isPositive() || lineRefunds.some(amount => amount.isNegative())) throw new Error("REFUND_AMOUNT_INVALID");
 
       const returnId = randomUUID().replace(/-/g, "");
       const reference = "RET-" + returnId.slice(-10).toUpperCase();
@@ -146,7 +171,7 @@ export async function POST(
           refundReference: refundReference || null, total: calculated, processedById: actor.userId,
           lines: { create: requested.map(item => ({
             saleLineId: item.line.id, quantity: item.quantity,
-            refundAmount: item.line.lineTotal.mul(item.quantity).div(item.line.quantity).mul(ratio).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
+            refundAmount: lineRefunds[index],
           })) },
         },
         select: { id: true, reference: true, reason: true, refundMethod: true, refundReference: true, total: true, createdAt: true },
@@ -232,6 +257,7 @@ export async function POST(
         RETURN_QUANTITY_PRECISION: ["A return quantity has unsupported decimal precision.", 400],
         RETURN_QUANTITY_EXCEEDS_REMAINING: ["A return quantity exceeds the quantity still eligible for return.", 409],
         SALE_ALREADY_REFUNDED: ["This receipt has already been fully refunded.", 409],
+        IDEMPOTENCY_KEY_REUSED: ["This request key was already used for another receipt.", 409],
         REFUND_AMOUNT_INVALID: ["The calculated refund amount is invalid.", 409],
       };
       const mapped = errors[error.message];
