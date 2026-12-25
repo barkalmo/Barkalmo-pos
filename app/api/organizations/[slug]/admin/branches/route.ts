@@ -55,7 +55,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       orderBy: [{ status: "asc" }, { name: "asc" }],
       select: { id: true, name: true, code: true, status: true, createdAt: true },
     });
-    return NextResponse.json({ branches });
+    return NextResponse.json({ branches, canManage: hasPermission(actor.permissions, "branches.manage") });
   } catch {
     return NextResponse.json({ error: "Unable to load organisation branches" }, { status: 500 });
   }
