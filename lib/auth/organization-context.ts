@@ -90,6 +90,7 @@ export async function requireOrganizationBranchContext(
     organizationId: organization.id,
     organizationSlug: organization.slug,
     membershipId: membership?.id ?? null,
+    isPlatformAdmin: platformAdmin,
     branchId: branch.id,
     branchName: branch.name,
     permissions,
