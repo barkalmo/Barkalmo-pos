@@ -112,7 +112,7 @@ export function ReportsDashboard({
       ["Income", data.finance.income],
       ["Expenses", data.finance.expenses],
     ];
-    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\\r\\n");
+    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
