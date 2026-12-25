@@ -81,16 +81,32 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           data: { organizationId: actor.organizationId, warehouseId, productId: line.productId, actorUserId: actor.userId, type: "RECEIPT", quantity: item.quantity, reference: order.orderNumber, idempotencyKey: movementKey, note: `Purchase order ${order.orderNumber} · ${order.supplier.id}` },
           select: { id: true },
         });
-        const lot = await tx.warehouseLot.create({
-          data: { organizationId: actor.organizationId, warehouseId, productId: line.productId, lotCode: item.lotCode, purchaseOrderId: order.id, purchaseOrderLineId: line.id, supplierId: order.supplierId, expiryDate: item.expiryDate, receivedQuantity: item.quantity, remainingQuantity: item.quantity, unitCost: line.unitCost },
-          select: { id: true },
+        const existingLot = await tx.warehouseLot.findUnique({
+          where: { warehouseId_productId_lotCode: { warehouseId, productId: line.productId, lotCode: item.lotCode } },
+          select: { id: true, purchaseOrderId: true, purchaseOrderLineId: true, supplierId: true, expiryDate: true, unitCost: true },
         });
+        let lotId: string;
+        if (existingLot) {
+          const sameExpiry = (existingLot.expiryDate?.toISOString().slice(0, 10) ?? null) === (item.expiryDate?.toISOString().slice(0, 10) ?? null);
+          const sameCost = (existingLot.unitCost?.toString() ?? null) === line.unitCost.toString();
+          if (existingLot.purchaseOrderId !== order.id || existingLot.purchaseOrderLineId !== line.id || existingLot.supplierId !== order.supplierId || !sameExpiry || !sameCost) {
+            throw new Error("That lot code already exists with different purchase order, supplier, expiry or cost details.");
+          }
+          lotId = existingLot.id;
+          await tx.warehouseLot.update({ where: { id: existingLot.id }, data: { receivedQuantity: { increment: item.quantity }, remainingQuantity: { increment: item.quantity } } });
+        } else {
+          const lot = await tx.warehouseLot.create({
+            data: { organizationId: actor.organizationId, warehouseId, productId: line.productId, lotCode: item.lotCode, purchaseOrderId: order.id, purchaseOrderLineId: line.id, supplierId: order.supplierId, expiryDate: item.expiryDate, receivedQuantity: item.quantity, remainingQuantity: item.quantity, unitCost: line.unitCost },
+            select: { id: true },
+          });
+          lotId = lot.id;
+        }
         await tx.warehouseBalance.upsert({
           where: { warehouseId_productId: { warehouseId, productId: line.productId } },
           create: { organizationId: actor.organizationId, warehouseId, productId: line.productId, quantity: item.quantity },
           update: { quantity: { increment: item.quantity } },
         });
-        await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "warehouse.purchase_order.received", entityType: "WarehouseLot", entityId: lot.id, metadata: { orderId: order.id, orderNumber: order.orderNumber, supplierId: order.supplierId, warehouseId, productId: line.productId, quantity: item.quantity.toString(), lotCode: item.lotCode, movementId: movement.id } } });
+        await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "warehouse.purchase_order.received", entityType: "WarehouseLot", entityId: lotId, metadata: { orderId: order.id, orderNumber: order.orderNumber, supplierId: order.supplierId, warehouseId, productId: line.productId, quantity: item.quantity.toString(), lotCode: item.lotCode, movementId: movement.id } } });
       }
       const refreshed = await tx.purchaseOrderLine.findMany({ where: { purchaseOrderId: order.id }, select: { orderedQuantity: true, receivedQuantity: true } });
       const complete = refreshed.every(line => line.receivedQuantity.greaterThanOrEqualTo(line.orderedQuantity));
