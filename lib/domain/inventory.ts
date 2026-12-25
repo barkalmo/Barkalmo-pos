@@ -169,12 +169,16 @@ export async function recordManualInventoryMovement(
     });
 
     if (signedQuantity.isPositive()) {
-      await tx.inventoryLot.create({
+      const lot = await tx.inventoryLot.create({
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, productId: input.productId,
-          lotCode: `MANUAL-${movement.id}`, receivedQuantity: signedQuantity,
+          lotCode: "MANUAL-" + movement.id, receivedQuantity: signedQuantity,
           remainingQuantity: signedQuantity, unitCost,
         },
+        select: { id: true },
+      });
+      await tx.inventoryLotAllocation.create({
+        data: { lotId: lot.id, inventoryMovementId: movement.id, quantity: signedQuantity },
       });
     } else {
       let outstanding = signedQuantity.abs();
