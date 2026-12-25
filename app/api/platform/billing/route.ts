@@ -82,14 +82,15 @@ export async function POST(request: NextRequest) {
       const currencyCode = typeof payload.currencyCode === "string" ? payload.currencyCode.trim().toUpperCase() : "KES";
       const maxBranches = payload.maxBranches === "" || payload.maxBranches === null || payload.maxBranches === undefined ? null : Number(payload.maxBranches);
       const maxUsers = payload.maxUsers === "" || payload.maxUsers === null || payload.maxUsers === undefined ? null : Number(payload.maxUsers);
+      const invoiceDueDays = payload.invoiceDueDays === undefined || payload.invoiceDueDays === "" ? 7 : Number(payload.invoiceDueDays);
       if (!/^[A-Z0-9_-]{2,40}$/.test(code) || !name || name.length > 100 || !monthlyPrice || !annualPrice ||
           !/^[A-Z]{3}$/.test(currencyCode) || (maxBranches !== null && (!Number.isInteger(maxBranches) || maxBranches < 1 || maxBranches > 100000)) ||
-          (maxUsers !== null && (!Number.isInteger(maxUsers) || maxUsers < 1 || maxUsers > 1000000))) {
+          (maxUsers !== null && (!Number.isInteger(maxUsers) || maxUsers < 1 || maxUsers > 1000000)) || !Number.isInteger(invoiceDueDays) || invoiceDueDays < 0 || invoiceDueDays > 90) {
         return NextResponse.json({ error: "Enter a valid plan code, name, prices, currency and optional positive usage limits." }, { status: 400 });
       }
       const plan = await prisma.subscriptionPlan.create({ data: {
         code, name, description: typeof payload.description === "string" ? payload.description.trim().slice(0, 1000) : null,
-        monthlyPrice, annualPrice, currencyCode, maxBranches, maxUsers,
+        monthlyPrice, annualPrice, currencyCode, maxBranches, maxUsers, invoiceDueDays,
       } });
       return NextResponse.json({ plan: { ...plan, monthlyPrice: plan.monthlyPrice.toString(), annualPrice: plan.annualPrice.toString() } }, { status: 201 });
     }
