@@ -66,7 +66,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const result = await prisma.$transaction(async tx => {
       const order = await tx.onlineOrder.findFirst({
         where: { id: orderId, organizationId: actor.organizationId, branchId: actor.branchId },
-        select: { id: true, total: true, paymentStatus: true },
+        select: { id: true, total: true, paymentStatus: true, paymentMethod: true },
       });
       if (!order) throw new Error("ONLINE_ORDER_NOT_FOUND");
       if (order.paymentStatus !== "PAID_VERIFIED" && order.paymentStatus !== "PARTIALLY_REFUNDED") throw new Error("ONLINE_ORDER_NOT_REFUNDABLE");
@@ -87,9 +87,28 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const nextStatus = amount.equals(remaining) ? "REFUNDED" : "PARTIALLY_REFUNDED";
       const changed = await tx.onlineOrder.updateMany({
         where: { id: order.id, organizationId: actor.organizationId, branchId: actor.branchId, paymentStatus: order.paymentStatus },
-        data: { paymentStatus: nextStatus },
+        data: { paymentStatus: nextStatus, journalReference: `ONLINE-REFUND-${refund.id}` },
       });
       if (changed.count !== 1) throw new Error("ONLINE_ORDER_REFUND_CONFLICT");
+      const [cashAccount, salesAccount] = await Promise.all([
+        tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "1000" } }, create: { organizationId: actor.organizationId, code: "1000", name: "Cash at bank", type: "ASSET" }, update: {} }),
+        tx.account.upsert({ where: { organizationId_code: { organizationId: actor.organizationId, code: "4000" } }, create: { organizationId: actor.organizationId, code: "4000", name: "Sales revenue", type: "INCOME" }, update: {} }),
+      ]);
+      const refundDate = new Date(refund.createdAt.toISOString().slice(0,10)+"T00:00:00.000Z");
+      await tx.journalEntry.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, reference: `ONLINE-REFUND-${refund.id}`,
+        description: `Online order refund ${order.id.slice(-8).toUpperCase()}`, entryDate: refundDate, createdById: actor.userId,
+        lines: { create: [
+          { accountId: salesAccount.id, debit: amount, credit: new Prisma.Decimal(0) },
+          { accountId: cashAccount.id, debit: new Prisma.Decimal(0), credit: amount },
+        ] },
+      } });
+      await tx.financeEntry.create({ data: {
+        organizationId: actor.organizationId, branchId: actor.branchId, type: "EXPENSE", category: "Online order refunds",
+        description: `Refund for online order ${order.id.slice(-8).toUpperCase()}`, amount,
+        paymentMethod: order.paymentMethod ?? "BANK_TRANSFER", reference: providerReference,
+        entryDate: refundDate, createdById: actor.userId,
+      } });
       await tx.auditEvent.create({ data: {
         organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
         action: "online_order.refund_recorded", entityType: "OnlineOrder", entityId: order.id,
