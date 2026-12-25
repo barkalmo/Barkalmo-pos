@@ -10,7 +10,7 @@ type Order = {
   id: string; reference: string; customerName: string; customerPhone: string; customerEmail: string | null;
   fulfillmentType: "PICKUP" | "DELIVERY"; deliveryAddress: string | null; customerNote: string | null;
   status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;
-  paymentStatus: "PENDING" | "PAID_VERIFIED" | "PARTIALLY_REFUNDED" | "FAILED" | "REFUNDED"; paymentReference: string | null;
+  paymentStatus: "PENDING" | "PAID_VERIFIED" | "PARTIALLY_REFUNDED" | "FAILED" | "REFUNDED"; paymentReference: string | null; paymentMethod: string | null;
   createdAt: string; lines: OrderLine[]; refunds: OrderRefund[];
 };
 const money = (value: string) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -70,9 +70,14 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
       const paymentReference = status === "PAYMENT_VERIFIED"
         ? window.prompt("Enter the transaction reference only after independently verifying payment.") : null;
       if (status === "PAYMENT_VERIFIED" && !paymentReference?.trim()) return;
+      const paymentMethod = status === "PAYMENT_VERIFIED"
+        ? window.prompt("Enter payment method: CASH, CARD, MOBILE_MONEY or BANK_TRANSFER.")?.trim().toUpperCase() : null;
+      if (status === "PAYMENT_VERIFIED" && !["CASH","CARD","MOBILE_MONEY","BANK_TRANSFER"].includes(paymentMethod || "")) {
+        setError("Enter a supported payment method."); return;
+      }
       const nextStatus = status === "PAYMENT_VERIFIED" ? order.status : status;
       const payload = status === "PAYMENT_VERIFIED"
-        ? { status: nextStatus, paymentStatus: "PAID_VERIFIED", paymentReference }
+        ? { status: nextStatus, paymentStatus: "PAID_VERIFIED", paymentReference, paymentMethod }
         : { status: nextStatus };
       const response = await fetch(`${base}?orderId=${encodeURIComponent(order.id)}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
