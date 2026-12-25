@@ -42,7 +42,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const providerReference = typeof input.providerReference === "string" ? input.providerReference.trim() : "";
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   const idempotencyKey = typeof input.idempotencyKey === "string" ? input.idempotencyKey.trim() : "";
-  if (!/^\d{1,16}(?:\\.\d{1,2})?$/.test(amountText) || !providerReference || providerReference.length > 120 ||
+  if (!/^\d{1,16}(?:\.\d{1,2})?$/.test(amountText) || !providerReference || providerReference.length > 120 ||
       reason.length < 3 || reason.length > 500 || !/^[A-Za-z0-9:_-]{12,120}$/.test(idempotencyKey)) {
     return NextResponse.json({ error: "Enter a valid amount, provider refund reference, reason and idempotency key." }, { status: 400 });
   }
