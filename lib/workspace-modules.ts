@@ -6,6 +6,7 @@ export type WorkspaceModule = {
   capabilities: string[];
   implementation: "Operational screen" | "UI foundation" | "Planned";
   operationalPath?: string;
+  route?: string;
 };
 
 export const WORKSPACE_MODULES: WorkspaceModule[] = [
@@ -26,7 +27,7 @@ export const WORKSPACE_MODULES: WorkspaceModule[] = [
   { slug: "hr-payroll", name: "HR & payroll", group: "Management", summary: "Staff administration and payroll preparation with role-restricted access to sensitive records.", capabilities: ["Employment and department records", "Shift and attendance inputs", "Payroll preparation", "Approval and audit trail"], implementation: "Planned" },
   { slug: "accounting", name: "Accounting", group: "Management", summary: "Financial records and controlled accounting workflows that can integrate with external accounting systems.", capabilities: ["Chart of accounts", "Journal and ledger workflows", "Period close controls", "Accounting exports"], implementation: "Planned" },
   { slug: "devices", name: "Devices", group: "Platform", summary: "Register and manage tills, scanners, printers and other approved point-of-sale devices.", capabilities: ["Device registration", "Till assignment", "Receipt printer configuration", "Device status and revocation"], implementation: "Planned" },
-  { slug: "security", name: "Security", group: "Platform", summary: "Security controls for sessions, access reviews, audit events and organization policy.", capabilities: ["Access and session review", "Permission audit", "Security event history", "Policy configuration"], implementation: "Planned" },
+  { slug: "security", name: "Security", group: "Platform", summary: "Platform-level review of active account sessions with audited session revocation.", capabilities: ["Review active account sessions", "Identify account and device context", "Revoke selected active sessions", "Review platform session-revocation history"], implementation: "Operational screen", route: "/platform/security" },
   { slug: "settings", name: "Organization settings", group: "Management", summary: "Manage organization identity, reporting currency and operating time zone.", capabilities: ["Organization profile", "ISO currency code for Finance and Reports", "IANA operating time zone", "Audited settings changes"], implementation: "Operational screen", operationalPath: "admin/settings" },
   { slug: "platform-admin", name: "Platform administration", group: "Platform", summary: "Restricted platform-level administration for service operators, separate from organization administration.", capabilities: ["Organization lifecycle oversight", "Platform health and service status", "Support access with audit trail", "Platform-wide configuration"], implementation: "Planned" },
 ];
