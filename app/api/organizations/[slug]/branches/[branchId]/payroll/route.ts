@@ -51,14 +51,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       select: { membershipId: true, startDate: true, endDate: true },
     });
     const daysInMonth = periodEnd.getUTCDate();
+    const unpaidDaysByMembership = new Map<string, Set<number>>();
+    for (const request of unpaidRequests) {
+      const from = request.startDate > periodStart ? request.startDate : periodStart;
+      const to = request.endDate < periodEnd ? request.endDate : periodEnd;
+      const days = unpaidDaysByMembership.get(request.membershipId) ?? new Set<number>();
+      for (let cursor = from.getTime(); cursor <= to.getTime(); cursor += 86400000) days.add(cursor);
+      unpaidDaysByMembership.set(request.membershipId, days);
+    }
     const lines = profiles.map(p => {
-      const unpaidLeaveDays = unpaidRequests.filter(r => r.membershipId === p.membershipId).reduce((sum, r) => {
-        const from = r.startDate > periodStart ? r.startDate : periodStart;
-        const to = r.endDate < periodEnd ? r.endDate : periodEnd;
-        return sum + Math.max(0, Math.floor((to.getTime()-from.getTime())/86400000)+1);
-      }, 0);
+      const unpaidLeaveDays = Math.min(daysInMonth, unpaidDaysByMembership.get(p.membershipId)?.size ?? 0);
       const grossPay = p.baseSalary.plus(p.fixedAllowance);
-      const unpaidLeaveDeduction = p.baseSalary.mul(unpaidLeaveDays).div(daysInMonth).toDecimalPlaces(2);
+      const availableAfterStandard = grossPay.minus(p.standardDeduction);
+      const calculatedUnpaidDeduction = p.baseSalary.mul(unpaidLeaveDays).div(daysInMonth).toDecimalPlaces(2);
+      const unpaidLeaveDeduction = calculatedUnpaidDeduction.greaterThan(availableAfterStandard) ? availableAfterStandard : calculatedUnpaidDeduction;
       const deductions = p.standardDeduction.plus(unpaidLeaveDeduction);
       return { organizationId: actor.organizationId, membershipId: p.membershipId, baseSalary: p.baseSalary, allowance: p.fixedAllowance, deductions: p.standardDeduction, unpaidLeaveDays, unpaidLeaveDeduction, grossPay, netPay: grossPay.minus(deductions) };
     });
