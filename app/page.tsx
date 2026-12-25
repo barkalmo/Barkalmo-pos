@@ -41,7 +41,7 @@ export default async function Home() {
       (assignment) => assignment.branch.status === "ACTIVE",
     )?.branch;
     if (membership && branch) {
-      redirect(`/organizations/${membership.organization.slug}/branches/${branch.id}/checkout`);
+      redirect(`/organizations/${membership.organization.slug}/admin`);
     }
   }
 

@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
       user: created.user,
       organization: created.organization,
       branch: created.branch,
-      redirectTo: `/organizations/${created.organization.slug}/branches/${created.branch.id}/checkout`,
+      redirectTo: `/organizations/${created.organization.slug}/admin`,
       emailVerificationRequired: false,
     }, { status: 201 });
     response.cookies.set({
