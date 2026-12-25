@@ -72,7 +72,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
 
   const loadAvailableEmployees = useCallback(async () => {
-    if (!canInvite) { setAvailableEmployees([]); return; }
+    if (!canInvite) return;
     setLoadingAvailable(true);
     try {
       const params = new URLSearchParams({ page: "1" });
@@ -87,6 +87,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
   }, [base, canInvite, availableSearch]);
 
   useEffect(() => {
+    if (!canInvite) return;
     const timer = window.setTimeout(() => { void loadAvailableEmployees(); }, 250);
     return () => window.clearTimeout(timer);
   }, [loadAvailableEmployees]);
