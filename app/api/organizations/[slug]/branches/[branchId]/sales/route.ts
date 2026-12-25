@@ -28,7 +28,13 @@ export async function GET(
   const { slug, branchId } = await params;
   const from = request.nextUrl.searchParams.get("from");
   const to = request.nextUrl.searchParams.get("to");
-  const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+  const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
+  const page = /^\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+    return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
+  }
+  const pageSize = 50;
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
   if ((from && !datePattern.test(from)) || (to && !datePattern.test(to))) {
     return NextResponse.json({ error: "Date filters must use YYYY-MM-DD." }, { status: 400 });
   }
@@ -43,18 +49,21 @@ export async function GET(
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "sales.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const sales = await prisma.sale.findMany({
-      where: {
-        branchId: actor.branchId,
-        ...(fromDate || toDate ? {
-          createdAt: {
-            ...(fromDate ? { gte: fromDate } : {}),
-            ...(toDate ? { lt: new Date(toDate.getTime() + 24 * 60 * 60 * 1000) } : {}),
-          },
-        } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      take: 200,
+    const where: Prisma.SaleWhereInput = {
+      branchId: actor.branchId,
+      ...(fromDate || toDate ? {
+        createdAt: {
+          ...(fromDate ? { gte: fromDate } : {}),
+          ...(toDate ? { lt: new Date(toDate.getTime() + 24 * 60 * 60 * 1000) } : {}),
+        },
+      } : {}),
+    };
+    const [sales, total] = await Promise.all([
+      prisma.sale.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
       select: {
         id: true, receiptNo: true, status: true, subtotal: true, taxTotal: true, grandTotal: true,
         loyaltyDiscount: true, loyaltyPointsRedeemed: true, promotionDiscount: true, createdAt: true,
@@ -65,7 +74,9 @@ export async function GET(
         } },
         payments: { select: { method: true, amount: true, reference: true } },
       },
-    });
+      }),
+      prisma.sale.count({ where }),
+    ]);
     return NextResponse.json({ sales: sales.map((sale) => ({
       ...sale, subtotal: sale.subtotal.toString(), taxTotal: sale.taxTotal.toString(),
       grandTotal: sale.grandTotal.toString(), loyaltyDiscount: sale.loyaltyDiscount.toString(), promotionDiscount: sale.promotionDiscount.toString(),
@@ -78,7 +89,7 @@ export async function GET(
         })),
       })),
       payments: sale.payments.map((payment) => ({ ...payment, amount: payment.amount.toString() })),
-    })) });
+    })), page, pageSize, total, hasMore: page * pageSize < total });
   } catch (error) { return errorResponse(error, "Unable to load sales history"); }
 }
 
