@@ -48,7 +48,11 @@ export default async function OrganizationAdminPage({
       roles: {
         include: {
           role: {
-            include: { permissions: { include: { permission: { select: { code: true } } } },
+            include: {
+              permissions: {
+                include: { permission: { select: { code: true } } },
+              },
+            },
           },
         },
       },
