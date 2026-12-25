@@ -11,17 +11,49 @@ function originAllowed(request: NextRequest) {
   try { return new URL(origin).origin === request.nextUrl.origin; } catch { return false; }
 }
 
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string; branchId: string }> }) {
   const { slug, branchId } = await params;
+  const rawPage = request.nextUrl.searchParams.get("page") ?? "1";
+  const page = /^\\d{1,6}$/.test(rawPage) ? Number(rawPage) : 0;
+  const search = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+    return NextResponse.json({ error: "Page must be a positive whole number." }, { status: 400 });
+  }
+  const pageSize = 50;
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "customers.read")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
-    const [customers, balances] = await Promise.all([
-      prisma.customer.findMany({ where: { organizationId: actor.organizationId, status: "ACTIVE" }, orderBy: { displayName: "asc" }, take: 500, select: { id: true, customerCode: true, displayName: true, email: true, phone: true, address: true, notes: true, createdAt: true } }),
-      prisma.loyaltyTransaction.groupBy({ by: ["customerId"], where: { organizationId: actor.organizationId }, _sum: { points: true } }),
+    const where = {
+      organizationId: actor.organizationId,
+      status: "ACTIVE" as const,
+      ...(search ? { OR: [
+        { displayName: { contains: search, mode: "insensitive" as const } },
+        { customerCode: { contains: search, mode: "insensitive" as const } },
+        { email: { contains: search, mode: "insensitive" as const } },
+        { phone: { contains: search, mode: "insensitive" as const } },
+      ] } : {}),
+    };
+    const [customers, total] = await Promise.all([
+      prisma.customer.findMany({
+        where,
+        orderBy: [{ displayName: "asc" }, { id: "asc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: { id: true, customerCode: true, displayName: true, email: true, phone: true, address: true, notes: true, createdAt: true },
+      }),
+      prisma.customer.count({ where }),
     ]);
+    const customerIds = customers.map(customer => customer.id);
+    const balances = customerIds.length ? await prisma.loyaltyTransaction.groupBy({
+      by: ["customerId"],
+      where: { organizationId: actor.organizationId, customerId: { in: customerIds } },
+      _sum: { points: true },
+    }) : [];
     const balanceMap = new Map(balances.map(item => [item.customerId, item._sum.points ?? 0]));
-    return NextResponse.json({ customers: customers.map(customer => ({ ...customer, createdAt: customer.createdAt.toISOString(), pointsBalance: balanceMap.get(customer.id) ?? 0 })) });
+    return NextResponse.json({
+      customers: customers.map(customer => ({ ...customer, createdAt: customer.createdAt.toISOString(), pointsBalance: balanceMap.get(customer.id) ?? 0 })),
+      page, pageSize, total, hasMore: page * pageSize < total,
+    });
   } catch (error) {
     if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json({ error: "Unable to load customers" }, { status: 500 });
