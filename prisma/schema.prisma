@@ -353,6 +353,7 @@ model Product {
   warehouseLots WarehouseLot[]
   warehouseCountLines WarehouseCountLine[]
   warehouseMovements WarehouseMovement[]
+  promotions Promotion[]
   saleLines       SaleLine[]
   purchaseOrderLines PurchaseOrderLine[]
   onlineOrderLines OnlineOrderLine[]
