@@ -41,6 +41,14 @@ test("branch inbox rejects cross-branch operations and conflicting retries", asy
     assert.equal((await send(base, { ...operation(), payload: { different: true } })).status, 409);
   });
 });
+test("branch inbox serializes concurrent idempotency-key races", async () => {
+  await withServer(async base => {
+    const first = operation("operation_race_0001");
+    const conflicting = { ...first, payload: { changed: true } };
+    const responses = await Promise.all([send(base, first), send(base, conflicting)]);
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  });
+});
 test("branch inbox restricts browser origins", async () => {
   await withServer(async base => {
     const response = await fetch(base + "/v1/sync", { method: "OPTIONS", headers: { Origin: "https://attacker.example", "Access-Control-Request-Method": "POST" } });
