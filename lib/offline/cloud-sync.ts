@@ -1,5 +1,6 @@
 import { acknowledgeOfflineOperation, readPendingOfflineOperations } from "./indexeddb-store";
-import type { OfflineOperation, OfflineScope } from "./identity";
+import type { OfflineOperation, OfflineScope, OfflineStorageMode } from "./identity";
+import { sendOperationToLanServer } from "./lan-transport";
 
 const BATCH_SIZE = 25;
 const SYNC_ENDPOINT = "/api/offline/sync";
@@ -98,6 +99,84 @@ export function startCloudSyncOnReconnect(
   window.addEventListener("online", sync);
   void sync();
   const interval = window.setInterval(sync, intervalMs);
+  return () => {
+    stopped = true;
+    window.removeEventListener("online", sync);
+    window.clearInterval(interval);
+  };
+}
+
+export async function syncPendingOperationsToLanServer(
+  scope: OfflineScope,
+  lanServerUrl: string,
+  pairingToken: string,
+): Promise<{ accepted: number; pending: number }> {
+  if (!pairingToken || pairingToken.length > 256) throw new Error("A valid paired-device token is required.");
+  const pending = await readPendingOfflineOperations(scope);
+  let accepted = 0;
+  for (const operation of pending) {
+    await sendOperationToLanServer(lanServerUrl, pairingToken, operation);
+    await acknowledgeOfflineOperation(scope, operation.id);
+    accepted += 1;
+  }
+  return { accepted, pending: pending.length - accepted };
+}
+
+export type OfflineSyncOptions = {
+  mode: OfflineStorageMode;
+  lanServerUrl?: string;
+  getLanPairingToken?: () => Promise<string | null>;
+  getCloudPairingToken?: () => Promise<string | null>;
+  onResult?: (result: CloudSyncResult | { accepted: number; pending: number } | { error: string }) => void;
+  intervalMs?: number;
+};
+
+/** Select the correct receiver and retry automatically when connectivity returns. */
+export function startOfflineSync(
+  scope: OfflineScope,
+  options: OfflineSyncOptions,
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  let stopped = false;
+  let running = false;
+  const sync = async () => {
+    if (stopped || running || !navigator.onLine) return;
+    running = true;
+    try {
+      let result: CloudSyncResult | { accepted: number; pending: number };
+      if (options.mode === "DEVICE") {
+        const token = await options.getCloudPairingToken?.();
+        if (!token) return;
+        result = await syncPendingOperationsToCloud(scope, token);
+      } else {
+        const lanToken = await options.getLanPairingToken?.();
+        if (options.lanServerUrl && lanToken) {
+          try {
+            result = await syncPendingOperationsToLanServer(scope, options.lanServerUrl, lanToken);
+          } catch (lanError) {
+            if (options.mode !== "HYBRID") throw lanError;
+            const cloudToken = await options.getCloudPairingToken?.();
+            if (!cloudToken) throw lanError;
+            result = await syncPendingOperationsToCloud(scope, cloudToken);
+          }
+        } else if (options.mode === "HYBRID") {
+          const cloudToken = await options.getCloudPairingToken?.();
+          if (!cloudToken) return;
+          result = await syncPendingOperationsToCloud(scope, cloudToken);
+        } else {
+          return;
+        }
+      }
+      if (!stopped) options.onResult?.(result);
+    } catch (error) {
+      if (!stopped) options.onResult?.({ error: error instanceof Error ? error.message : "Offline sync failed." });
+    } finally {
+      running = false;
+    }
+  };
+  window.addEventListener("online", sync);
+  void sync();
+  const interval = window.setInterval(sync, options.intervalMs ?? 30_000);
   return () => {
     stopped = true;
     window.removeEventListener("online", sync);
