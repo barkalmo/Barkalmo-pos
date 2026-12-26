@@ -51,6 +51,18 @@ test("Paystack timestamped webhook signature verifies and rejects stale timestam
   }), false);
 });
 
+test("Paystack webhook signature rejects legacy fallback when the new signing header is present but invalid", () => {
+  const legacy = createHmac("sha512", secretKey).update(rawBody).digest("hex");
+  assert.equal(verifyPaystackWebhookSignature({
+    rawBody,
+    paystackSignature: "t=1800000000,v1=whk_test_key:" + "0".repeat(128),
+    legacySignature: legacy,
+    secretKey,
+    webhookSecret,
+    now: 1_800_000_000_000,
+  }), false);
+});
+
 test("Paystack webhook signature rejects tampered signatures", () => {
   assert.equal(verifyPaystackWebhookSignature({
     rawBody,
