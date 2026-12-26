@@ -320,6 +320,7 @@ model Organization {
   journalEntries JournalEntry[]
   devices Device[]
   offlineDeviceCredentials OfflineDeviceCredential[]
+  offlineOperations OfflineOperation[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -444,6 +445,7 @@ model Branch {
   journalEntries JournalEntry[]
   devices Device[]
   offlineDeviceCredentials OfflineDeviceCredential[]
+  offlineOperations OfflineOperation[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -1507,6 +1509,7 @@ model Device {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   offlineCredentials OfflineDeviceCredential[]
+  offlineOperations OfflineOperation[]
   @@unique([organizationId, branchId, id])
   @@unique([organizationId, serialNumber])
   @@index([organizationId, branchId, status])
@@ -1530,6 +1533,27 @@ model OfflineDeviceCredential {
   createdAt      DateTime @default(now())
   @@index([organizationId, branchId, deviceId, revokedAt])
   @@index([createdById, createdAt])
+}
+
+
+model OfflineOperation {
+  id             String   @id @default(cuid())
+  operationId    String   @unique
+  organizationId String
+  branchId       String
+  deviceId       String
+  kind           String   @db.VarChar(40)
+  digest         String   @db.VarChar(64)
+  payload        Json
+  status         String   @default("PENDING") @db.VarChar(24)
+  conflictReason String?
+  receivedAt     DateTime @default(now())
+  processedAt    DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  device         Device @relation(fields: [organizationId, branchId, deviceId], references: [organizationId, branchId, id], onDelete: Cascade)
+  @@index([organizationId, branchId, status, receivedAt])
+  @@index([deviceId, receivedAt])
 }
 
 model MpesaConfiguration {
