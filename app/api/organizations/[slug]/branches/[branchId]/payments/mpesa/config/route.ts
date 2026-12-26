@@ -60,7 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await prisma.auditEvent.create({ data: {
       organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
       action: "payments.mpesa.configuration_updated", entityType: "MpesaConfiguration", entityId: saved.id,
-      metadata: { businessShortCode, transactionType, environment, credentialsEncrypted: true },
+      metadata: { businessShortCode, transactionType: String(transactionType), environment: String(environment), credentialsEncrypted: true },
     } });
     return NextResponse.json({ configuration: serializeMpesaConfiguration(saved) });
   } catch (error) {
