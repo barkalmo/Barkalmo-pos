@@ -3,7 +3,7 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { isSameRequestOrigin } from "@/lib/security/request-origin";
-import { encryptMpesaSecret, serializeMpesaConfiguration } from "@/lib/payments/mpesa-daraja";
+import { decryptMpesaSecret, encryptMpesaSecret, serializeMpesaConfiguration } from "@/lib/payments/mpesa-daraja";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
