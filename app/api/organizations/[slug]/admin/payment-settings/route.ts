@@ -127,6 +127,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if ("response" in actor) return actor.response;
 
     if (provider === "MPESA") {
+      const platformProvider = await prisma.platformPaymentProvider.findUnique({ where: { provider: "MPESA" } });
+      if (enabled && platformProvider?.enabled === false) {
+        return NextResponse.json({ error: "M-Pesa is currently unavailable at platform level. Contact the platform administrator." }, { status: 409 });
+      }
       const current = await prisma.mpesaConfiguration.findUnique({
         where: { organizationId: actor.organization.id },
       });
@@ -208,6 +212,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       });
 
       return NextResponse.json({ provider: "MPESA", configuration: serializeMpesaConfiguration(saved) });
+    }
+
+    const platformProvider = await prisma.platformPaymentProvider.findUnique({ where: { provider: "PAYSTACK" } });
+    if (enabled && platformProvider?.enabled === false) {
+      return NextResponse.json({ error: "Paystack is currently unavailable at platform level. Contact the platform administrator." }, { status: 409 });
     }
 
     const current = await prisma.paystackConfiguration.findUnique({
