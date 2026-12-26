@@ -77,14 +77,18 @@ export async function POST(
   const emailInput = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
   const customerId = typeof input.customerId === "string" && input.customerId.trim() ? input.customerId.trim() : null;
   const lines = input.lines;
+  const promotionCode = typeof input.promotionCode === "string" ? input.promotionCode.trim().toUpperCase() : "";
+  const redeemPoints = input.redeemPoints === undefined ? 0 : input.redeemPoints;
   if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput) ||
+    !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(emailInput) ||
     emailInput.length > 254 ||
     (input.customerId !== undefined && input.customerId !== null && typeof input.customerId !== "string") ||
-    !Array.isArray(lines) || lines.length < 1 || lines.length > 100 ||
-    input.promotionCode || Number(input.redeemPoints || 0) > 0
+    (input.promotionCode !== undefined && typeof input.promotionCode !== "string") ||
+    promotionCode.length > 40 ||
+    !Number.isInteger(redeemPoints) || Number(redeemPoints) < 0 || Number(redeemPoints) > 10000000 ||
+    !Array.isArray(lines) || lines.length < 1 || lines.length > 100
   ) {
-    return NextResponse.json({ error: "Enter a valid customer email and cart. POS Paystack checkout does not accept promotion or loyalty discounts in this flow yet." }, { status: 400 });
+    return NextResponse.json({ error: "Enter a valid customer email, promotion, loyalty amount and cart." }, { status: 400 });
   }
 
   const quantities = new Map<string, Prisma.Decimal>();
@@ -318,6 +322,9 @@ export async function POST(
           data: { status: "FAILED", resultDescription: "Paystack checkout initialization failed.", callbackReceivedAt: new Date() },
         });
         await tx.sale.updateMany({ where: { id: sale.id, branchId: actor.branchId, status: "DRAFT" }, data: { status: "VOIDED" } });
+        await tx.promotionRedemption.deleteMany({ where: { saleId: sale.id } });
+        const redemption = await tx.loyaltyTransaction.findFirst({ where: { saleId: sale.id, type: "REDEEM" } });
+        if (redemption) await tx.loyaltyTransaction.create({ data: { organizationId: actor.organizationId, customerId: redemption.customerId, saleId: sale.id, type: "EARN", points: Math.abs(redemption.points), note: "Restored loyalty points after Paystack checkout initialization failed.", idempotencyKey: "SALE:" + sale.id + ":REDEEM-REVERSAL" } });
         await tx.promotionRedemption.deleteMany({ where: { saleId: sale.id } });
         const redemption = await tx.loyaltyTransaction.findFirst({ where: { saleId: sale.id, type: "REDEEM" } });
         if (redemption) await tx.loyaltyTransaction.create({ data: { organizationId: actor.organizationId, customerId: redemption.customerId, saleId: sale.id, type: "EARN", points: Math.abs(redemption.points), note: "Restored loyalty points after Paystack checkout initialization failed.", idempotencyKey: "SALE:" + sale.id + ":REDEEM-REVERSAL" } });
