@@ -283,9 +283,8 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
           body: JSON.stringify({ paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
         });
       } catch (networkError) {
-        if (offlineEnabled && networkError instanceof TypeError) {
-          await saveOfflineCashDraft();
-          return;
+        if (networkError instanceof TypeError) {
+          throw new Error("The connection was interrupted while confirming checkout. Check recent sales before retrying; the server may already have accepted the payment.");
         }
         throw networkError;
       }
