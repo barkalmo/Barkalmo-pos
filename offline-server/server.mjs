@@ -85,7 +85,7 @@ export async function createBranchServer({ token, namespace, dataDir, dataKey, a
     if (origin === allowedOrigin) response.setHeader("Access-Control-Allow-Origin", allowedOrigin);
     if (request.method === "OPTIONS") {
       if (origin !== allowedOrigin) { response.writeHead(403).end(); return; }
-      response.writeHead(204, { "Access-Control-Allow-Methods": "POST, GET, OPTIONS", "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key", "Access-Control-Max-Age": "300" }).end();
+      response.writeHead(204, { "Access-Control-Allow-Methods": "POST, GET, OPTIONS", "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key", "Access-Control-Max-Age": "300", ...(request.headers["access-control-request-private-network"] === "true" ? { "Access-Control-Allow-Private-Network": "true" } : {}) }).end();
       return;
     }
     if (request.method === "GET" && request.url === "/health") {
