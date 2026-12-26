@@ -167,7 +167,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
       const restored: CartLine[] = lines.map((item: unknown) => {
         if (!item || typeof item !== "object") throw new Error("The offline draft contains an invalid line.");
         const line = item as Record<string, unknown>;
-        if (typeof line.productId !== "string" || typeof line.quantity !== "string" || !/^\\d{1,12}(?:\\.\\d{1,3})?$/.test(line.quantity)) throw new Error("The offline draft contains an invalid product quantity.");
+        if (typeof line.productId !== "string" || typeof line.quantity !== "string" || !/^\d{1,12}(?:\.\d{1,3})?$/.test(line.quantity)) throw new Error("The offline draft contains an invalid product quantity.");
         const product = products.find(candidate => candidate.id === line.productId);
         if (!product) throw new Error("A product from this offline draft is no longer in the current branch catalogue.");
         return { product, quantity: line.quantity };
