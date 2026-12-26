@@ -1507,6 +1507,7 @@ model Device {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   offlineCredentials OfflineDeviceCredential[]
+  @@unique([organizationId, branchId, id])
   @@unique([organizationId, serialNumber])
   @@index([organizationId, branchId, status])
 }
@@ -1523,8 +1524,8 @@ model OfflineDeviceCredential {
   revokedAt      DateTime?
   lastUsedAt     DateTime?
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  branch         Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  device         Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  device         Device @relation(fields: [organizationId, branchId, deviceId], references: [organizationId, branchId, id], onDelete: Cascade)
   createdBy      User @relation("OfflineDeviceCredentialCreator", fields: [createdById], references: [id], onDelete: Restrict)
   createdAt      DateTime @default(now())
   @@index([organizationId, branchId, deviceId, revokedAt])
