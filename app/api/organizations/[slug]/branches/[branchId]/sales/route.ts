@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isSameRequestOrigin } from "@/lib/security/request-origin";
 import { PaymentMethod, Prisma, PromotionDiscountType, SaleStatus } from "@/generated/prisma/client";
@@ -127,7 +128,7 @@ export async function POST(
   try { body = await request.json(); } catch { return NextResponse.json({ error: "A valid JSON body is required" }, { status: 400 }); }
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Checkout details are required" }, { status: 400 });
   const payload = body as Record<string, unknown>;
-  const receiptNo = typeof payload.receiptNo === "string" ? payload.receiptNo.trim() : "";
+  const receiptNo = typeof payload.receiptNo === "string" && payload.receiptNo.trim() ? payload.receiptNo.trim() : `POS-${Date.now()}-${randomUUID()}`;
   const paymentMethod = payload.paymentMethod;
   const paymentReference = typeof payload.paymentReference === "string" ? payload.paymentReference.trim() : "";
   const customerId = typeof payload.customerId === "string" && payload.customerId.trim() ? payload.customerId.trim() : null;
