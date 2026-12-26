@@ -184,7 +184,7 @@ export async function POST(
         amountSubunits,
         currencyCode: organization.currencyCode,
         reference,
-        callbackUrl: new URL("/api/payments/paystack/return", request.nextUrl.origin).toString(),
+        callbackUrl: (() => { const url = new URL("/api/payments/paystack/return", request.nextUrl.origin); url.searchParams.set("returnTo", `/organizations/${encodeURIComponent(slug)}/branches/${encodeURIComponent(branchId)}/checkout`); return url.toString(); })(),
         metadata: {
           paymentType: "POS_SALE",
           organizationId: actor.organizationId,
