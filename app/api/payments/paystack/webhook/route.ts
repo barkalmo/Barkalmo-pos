@@ -16,7 +16,7 @@ type PaystackEvent = {
   };
 };
 
-function metadataObject(value: PaystackEvent["data"] extends infer T ? unknown : never) {
+function metadataObject(value: unknown) {
   if (typeof value === "string") {
     try { return JSON.parse(value) as Record<string, unknown>; } catch { return null; }
   }
