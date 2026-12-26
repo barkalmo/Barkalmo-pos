@@ -82,7 +82,7 @@ export function startCloudSyncOnReconnect(
   let running = false;
 
   const sync = async () => {
-    if (stopped || running || !navigator.onLine) return;
+    if (stopped || running || (options.mode === "DEVICE" && !navigator.onLine)) return;
     running = true;
     try {
       const token = await getPairingToken();
@@ -146,7 +146,7 @@ export function startOfflineSync(
       let result: CloudSyncResult | { accepted: number; pending: number };
       if (options.mode === "DEVICE") {
         const token = await (options.getCloudPairingToken ?? (() => readOfflinePairingToken(scope)))();
-        if (!token) return;
+        if (!token || !navigator.onLine) return;
         result = await syncPendingOperationsToCloud(scope, token);
       } else {
         const lanToken = await (options.getLanPairingToken ?? (() => readOfflinePairingToken(scope)))();
@@ -156,12 +156,12 @@ export function startOfflineSync(
           } catch (lanError) {
             if (options.mode !== "HYBRID") throw lanError;
             const cloudToken = await (options.getCloudPairingToken ?? (() => readOfflinePairingToken(scope)))();
-            if (!cloudToken) throw lanError;
+            if (!cloudToken || !navigator.onLine) throw lanError;
             result = await syncPendingOperationsToCloud(scope, cloudToken);
           }
         } else if (options.mode === "HYBRID") {
           const cloudToken = await options.getCloudPairingToken?.();
-          if (!cloudToken) return;
+          if (!cloudToken || !navigator.onLine) return;
           result = await syncPendingOperationsToCloud(scope, cloudToken);
         } else {
           return;
