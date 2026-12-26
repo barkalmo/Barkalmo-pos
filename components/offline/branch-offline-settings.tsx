@@ -133,7 +133,7 @@ export function BranchOfflineSettings({ organizationSlug, branchId }: { organiza
       </section>
       <section style={{ border: "1px solid #ddd", borderRadius: 12, padding: 18, marginTop: 18 }}>
         <h2>Pair a POS terminal</h2>
-        <p>Each terminal must already be registered under this branch. A token is shown once; transfer it securely to that terminal's installer and branch-server configuration.</p>
+        <p>Each terminal must already be registered under this branch. A token is shown once; transfer it securely to that terminal&apos;s installer and branch-server configuration.</p>
         <label style={{ display: "grid", gap: 6, margin: "12px 0" }}>
           Registered terminal
           <select value={selectedDeviceId} onChange={event => { setSelectedDeviceId(event.target.value); setPairingToken(""); }}>
