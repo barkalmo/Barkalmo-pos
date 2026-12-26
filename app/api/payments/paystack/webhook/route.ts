@@ -295,7 +295,7 @@ export async function POST(request: NextRequest) {
             organizationId: payment.organizationId,
             branchId: payment.branchId,
             actorUserId: payment.initiatedById,
-            action: "online_order.paystack_payment_failed",
+            action: payment.saleId ? "sale.paystack_payment_failed" : "online_order.paystack_payment_failed",
             entityType: "PaystackPayment",
             entityId: payment.id,
             metadata: { reference, resultDescription: "Paystack transaction failed." },
