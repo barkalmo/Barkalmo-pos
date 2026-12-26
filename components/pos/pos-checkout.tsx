@@ -57,6 +57,69 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   }, [base]);
 
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get("reference") || "";
+    if (params.get("payment") !== "processing" || !reference) return;
+
+    let attempts = 0;
+    let checking = false;
+    let finished = false;
+    setNotice("Paystack has returned you to checkout. Waiting for verified payment confirmation…");
+
+    const clearReturnQuery = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("payment");
+      url.searchParams.delete("reference");
+      window.history.replaceState({}, "", url.toString());
+    };
+
+    const timer = window.setInterval(async () => {
+      if (checking || finished) return;
+      checking = true;
+      attempts += 1;
+      try {
+        const response = await fetch(`${base}/sales/paystack?reference=${encodeURIComponent(reference)}`, { cache: "no-store" });
+        const data = await response.json();
+        if (response.ok && data.status === "SUCCESS" && data.sale?.status === "COMPLETED") {
+          finished = true;
+          window.clearInterval(timer);
+          await load();
+          setNotice(`Paystack payment confirmed. Receipt ${data.sale.receiptNo} is in recent sales.`);
+          clearReturnQuery();
+        } else if (response.ok && data.status === "FAILED") {
+          finished = true;
+          window.clearInterval(timer);
+          await load();
+          setError("Paystack did not complete this payment. The pending sale was closed.");
+          clearReturnQuery();
+        } else if (response.ok && data.status === "DUPLICATE") {
+          finished = true;
+          window.clearInterval(timer);
+          await load();
+          setError("Paystack confirms a payment, but the sale needs staff reconciliation before fulfilment. Keep reference " + reference + " for support.");
+          clearReturnQuery();
+        } else if (attempts >= 40) {
+          finished = true;
+          window.clearInterval(timer);
+          setNotice("Payment confirmation is still pending. Refresh recent sales later; the sale will only complete after server verification.");
+          clearReturnQuery();
+        }
+      } catch {
+        if (attempts >= 40) {
+          finished = true;
+          window.clearInterval(timer);
+          setNotice("Payment confirmation is still pending. Refresh recent sales later.");
+          clearReturnQuery();
+        }
+      } finally {
+        checking = false;
+      }
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [base, load]);
+
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
