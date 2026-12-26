@@ -27,15 +27,17 @@ export async function GET(
       select: { operationId: true, payload: true, status: true, conflictReason: true, receivedAt: true },
     });
     if (!operation) return NextResponse.json({ error: "Offline cash draft is unavailable, already reconciled or belongs to another branch." }, { status: 404 });
-    const payload = operation.payload as Record<string, unknown>;
-    if (payload.paymentMethod !== "CASH" || !Array.isArray(payload.lines) || payload.lines.length < 1 || payload.lines.length > 100) {
+    const payload = operation.payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return NextResponse.json({ error: "This offline operation has an invalid payload." }, { status: 409 });
+    const draft = payload as Record<string, unknown>;
+    if (draft.paymentMethod !== "CASH" || !Array.isArray(draft.lines) || draft.lines.length < 1 || draft.lines.length > 100) {
       return NextResponse.json({ error: "This offline operation is not a supported cash sale draft." }, { status: 409 });
     }
     return NextResponse.json({
       operation: {
         operationId: operation.operationId, status: operation.status,
         conflictReason: operation.conflictReason, receivedAt: operation.receivedAt,
-        payload: { lines: payload.lines, paymentMethod: payload.paymentMethod },
+        payload: { lines: draft.lines, paymentMethod: draft.paymentMethod },
       },
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
