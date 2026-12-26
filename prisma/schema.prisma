@@ -1680,3 +1680,15 @@ model PlatformPaymentProvider {
   updatedAt   DateTime @updatedAt
   @@index([enabled])
 }
+
+model PlatformAdminAuditEvent {
+  id          String   @id @default(cuid())
+  actorUserId String
+  action      String   @db.VarChar(120)
+  entityType  String   @db.VarChar(80)
+  entityId    String?  @db.VarChar(120)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+}
