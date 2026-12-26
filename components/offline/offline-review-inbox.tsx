@@ -36,7 +36,10 @@ export function OfflineReviewInbox({ base, checkoutUrl }: { base: string; checko
     }
   }, [base]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void refresh(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refresh]);
 
   async function review(operationId: string, action: "FLAG_CONFLICT" | "REJECT") {
     const reason = (reasons[operationId] ?? "").trim();
@@ -71,7 +74,7 @@ export function OfflineReviewInbox({ base, checkoutUrl }: { base: string; checko
         <h2>Offline operation review</h2>
         <button type="button" disabled={loading || Boolean(saving)} onClick={() => void refresh()}>Refresh inbox</button>
       </div>
-      <p>Cloud-accepted records are staged, not completed sales or accounting entries. Review or reject them here; posting into sales, stock and accounting is not yet enabled.</p>
+      <p>Cloud-accepted records are staged, not completed sales or accounting entries. Review or reject them here; a sale is posted only through the online checkout reconciliation flow.</p>
       {error && <p role="alert" style={{ color: "#b42318" }}>{error}</p>}
       {message && <p role="status">{message}</p>}
       {loading ? <p>Loading review inbox…</p> : operations.length === 0 ? <p>No pending offline operations.</p> : (
