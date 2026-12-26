@@ -77,7 +77,7 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
       <label>Consumer key<input type="password" autoComplete="new-password" value={mpesa.consumerKey} onChange={e => setMpesa(v => ({ ...v, consumerKey: e.target.value }))} placeholder={providers.mpesa ? "Leave blank to retain saved key" : "Daraja consumer key"} /></label>
       <label>Consumer secret<input type="password" autoComplete="new-password" value={mpesa.consumerSecret} onChange={e => setMpesa(v => ({ ...v, consumerSecret: e.target.value }))} placeholder={providers.mpesa ? "Leave blank to retain saved secret" : "Daraja consumer secret"} /></label>
       <label>STK passkey<input type="password" autoComplete="new-password" value={mpesa.passkey} onChange={e => setMpesa(v => ({ ...v, passkey: e.target.value }))} placeholder={providers.mpesa ? "Leave blank to retain saved passkey" : "Daraja passkey"} /></label>
-      <label><input type="checkbox" checked={mpesaEnabled} onChange={e => setMpesaEnabled(e.target.checked)} disabled={!platformAvailability.mpesa || (!providers.mpesa && !mpesa.consumerKey.trim())} /> Enable M-Pesa for this organisation</label>
+      <label><input type="checkbox" checked={mpesaEnabled} onChange={e => setMpesaEnabled(e.target.checked)} disabled={(!platformAvailability.mpesa && !mpesaEnabled) || (!providers.mpesa && !mpesa.consumerKey.trim())} /> Enable M-Pesa for this organisation</label>
       <button type="button" disabled={Boolean(saving)} onClick={() => void save("MPESA")}>{saving === "MPESA" ? "Saving…" : "Save M-Pesa settings"}</button>
     </div>
     <div className="org-admin-setting-field">
@@ -86,7 +86,7 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
       <label>Environment<select value={paystack.environment} onChange={e => setPaystack(v => ({ ...v, environment: e.target.value, publicKey: "", secretKey: "" }))}><option value="TEST">Test</option><option value="LIVE">Live</option></select></label>
       <label>Public key<input value={paystack.publicKey} onChange={e => setPaystack(v => ({ ...v, publicKey: e.target.value }))} autoComplete="off" /></label>
       <label>Secret key<input type="password" autoComplete="new-password" value={paystack.secretKey} onChange={e => setPaystack(v => ({ ...v, secretKey: e.target.value }))} placeholder={providers.paystack ? "Leave blank to retain saved secret" : "Paystack secret key"} /></label>
-      <label><input type="checkbox" checked={paystackEnabled} onChange={e => setPaystackEnabled(e.target.checked)} disabled={!platformAvailability.paystack || (!providers.paystack && !paystack.secretKey.trim())} /> Enable Paystack for this organisation</label>
+      <label><input type="checkbox" checked={paystackEnabled} onChange={e => setPaystackEnabled(e.target.checked)} disabled={(!platformAvailability.paystack && !paystackEnabled) || (!providers.paystack && !paystack.secretKey.trim())} /> Enable Paystack for this organisation</label>
       <button type="button" disabled={Boolean(saving)} onClick={() => void save("PAYSTACK")}>{saving === "PAYSTACK" ? "Saving…" : "Save Paystack settings"}</button>
     </div>
     <p className="org-admin-note">Saving credentials does not by itself activate live payments. Provider checkout, signed webhook verification and reconciliation must be completed and tested before accepting real transactions.</p>
