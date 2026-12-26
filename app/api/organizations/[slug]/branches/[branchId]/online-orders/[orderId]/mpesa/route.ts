@@ -46,6 +46,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "online_orders.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const platformProvider = await prisma.platformPaymentProvider.findUnique({ where: { provider: "MPESA" } });
+    if (platformProvider?.enabled === false) return NextResponse.json({ error: "M-Pesa is temporarily unavailable at platform level." }, { status: 409 });
     const previous = await prisma.mpesaPayment.findUnique({ where: { organizationId_idempotencyKey: { organizationId: actor.organizationId, idempotencyKey } } });
     if (previous) {
       if (previous.onlineOrderId !== orderId || previous.phoneNumber !== phoneNumber) return NextResponse.json({ error: "The request reference was already used for a different payment." }, { status: 409 });
