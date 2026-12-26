@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, PromotionDiscountType } from "@/generated/prisma/client";
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
 import { decryptMpesaSecret } from "@/lib/payments/mpesa-daraja";
@@ -147,8 +147,6 @@ export async function POST(
     });
     const subtotal = saleLines.reduce((sum, line) => sum.plus(line.lineTotal), new Prisma.Decimal(0)).toDecimalPlaces(2);
     if (!subtotal.isPositive()) return NextResponse.json({ error: "Sale total must be greater than zero." }, { status: 400 });
-    const amountSubunits = subtotal.mul(100).toNumber();
-    if (!Number.isSafeInteger(amountSubunits) || amountSubunits <= 0) return NextResponse.json({ error: "Sale amount cannot be represented in Paystack subunits." }, { status: 400 });
 
     const todayUtc = new Date();
     todayUtc.setUTCHours(0, 0, 0, 0);
@@ -192,6 +190,42 @@ export async function POST(
     const reference = "BKPOS" + randomUUID().replace(/-/g, "");
     const receiptNo = "POS-" + Date.now() + "-" + randomUUID();
     const sale = await prisma.$transaction(async tx => {
+      let promotion: { id: string; code: string | null; name: string; discountType: PromotionDiscountType; discountValue: Prisma.Decimal; minimumSubtotal: Prisma.Decimal; maximumDiscount: Prisma.Decimal | null; usageLimit: number | null; products: { id: string }[] } | null = null;
+      let promotionDiscount = new Prisma.Decimal(0);
+      if (promotionCode) {
+        promotion = await tx.promotion.findFirst({
+          where: { organizationId: actor.organizationId, code: promotionCode, active: true, startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+          select: { id: true, code: true, name: true, discountType: true, discountValue: true, minimumSubtotal: true, maximumDiscount: true, usageLimit: true, products: { select: { id: true } } },
+        });
+        if (!promotion) throw new Error("PROMOTION_NOT_AVAILABLE");
+        const eligibleIds = promotion.products.map(item => item.id);
+        const eligibleSubtotal = eligibleIds.length ? saleLines.filter(line => eligibleIds.includes(line.productId)).reduce((sum, line) => sum.plus(line.lineTotal), new Prisma.Decimal(0)) : subtotal;
+        if (!eligibleSubtotal.isPositive()) throw new Error("PROMOTION_NO_ELIGIBLE_ITEMS");
+        if (eligibleSubtotal.lessThan(promotion.minimumSubtotal)) throw new Error("PROMOTION_MINIMUM_NOT_MET");
+        if (promotion.usageLimit !== null) {
+          const used = await tx.promotionRedemption.count({ where: { organizationId: actor.organizationId, promotionId: promotion.id } });
+          if (used >= promotion.usageLimit) throw new Error("PROMOTION_USAGE_LIMIT_REACHED");
+        }
+        promotionDiscount = promotion.discountType === "PERCENTAGE"
+          ? eligibleSubtotal.mul(promotion.discountValue).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+          : promotion.discountValue.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        if (promotion.maximumDiscount && promotionDiscount.greaterThan(promotion.maximumDiscount)) promotionDiscount = promotion.maximumDiscount;
+        if (promotionDiscount.greaterThan(eligibleSubtotal)) promotionDiscount = eligibleSubtotal;
+        if (!promotionDiscount.isPositive() || promotionDiscount.greaterThanOrEqualTo(subtotal)) throw new Error("PROMOTION_DISCOUNT_EXCEEDS_SALE");
+      }
+      const afterPromotion = subtotal.minus(promotionDiscount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      let loyaltyDiscount = new Prisma.Decimal(0);
+      const program = customer ? await tx.loyaltyProgram.findUnique({ where: { organizationId: actor.organizationId }, select: { enabled: true, earnPointsPerCurrency: true, redemptionValuePerPoint: true, minimumRedemptionPoints: true } }) : null;
+      if (Number(redeemPoints) > 0) {
+        if (!customer || !program?.enabled) throw new Error("LOYALTY_REDEMPTION_UNAVAILABLE");
+        if (Number(redeemPoints) < program.minimumRedemptionPoints) throw new Error("LOYALTY_MINIMUM_NOT_MET");
+        const balance = await tx.loyaltyTransaction.aggregate({ where: { organizationId: actor.organizationId, customerId: customer.id }, _sum: { points: true } });
+        if ((balance._sum.points ?? 0) < Number(redeemPoints)) throw new Error("INSUFFICIENT_LOYALTY_POINTS");
+        loyaltyDiscount = new Prisma.Decimal(Number(redeemPoints)).mul(program.redemptionValuePerPoint).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        if (!loyaltyDiscount.isPositive() || loyaltyDiscount.greaterThanOrEqualTo(afterPromotion)) throw new Error("LOYALTY_DISCOUNT_EXCEEDS_SALE");
+      }
+      const grandTotal = afterPromotion.minus(loyaltyDiscount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      if (!grandTotal.isPositive()) throw new Error("SALE_TOTAL_MUST_BE_POSITIVE");
       const draft = await tx.sale.create({
         data: {
           branchId: actor.branchId,
@@ -200,7 +234,10 @@ export async function POST(
           status: "DRAFT",
           subtotal,
           taxTotal: new Prisma.Decimal(0),
-          grandTotal: subtotal,
+          grandTotal,
+          loyaltyDiscount,
+          loyaltyPointsRedeemed: Number(redeemPoints),
+          promotionDiscount,
           customerId: customer?.id ?? null,
           lines: { create: saleLines.map(line => ({
             productId: line.productId,
@@ -211,6 +248,17 @@ export async function POST(
         },
         select: { id: true, receiptNo: true, grandTotal: true },
       });
+      if (promotion) {
+        await tx.promotionRedemption.create({ data: { organizationId: actor.organizationId, promotionId: promotion.id, saleId: draft.id, customerId: customer?.id ?? null, discountAmount: promotionDiscount } });
+      }
+      if (customer && Number(redeemPoints) > 0) {
+        await tx.loyaltyTransaction.create({ data: {
+          organizationId: actor.organizationId, customerId: customer.id, saleId: draft.id,
+          type: "REDEEM", points: -Number(redeemPoints),
+          note: "Reserved " + Number(redeemPoints) + " loyalty points for pending Paystack checkout.",
+          idempotencyKey: "SALE:" + draft.id + ":REDEEM",
+        } });
+      }
       await tx.paystackPayment.create({
         data: {
           organizationId: actor.organizationId,
@@ -219,7 +267,7 @@ export async function POST(
           onlineOrderId: null,
           initiatedById: actor.userId,
           reference,
-          amount: subtotal,
+          amount: draft.grandTotal,
           currencyCode: organization.currencyCode,
           status: "PENDING",
         },
@@ -232,7 +280,7 @@ export async function POST(
           action: "sale.paystack_payment_initiated",
           entityType: "Sale",
           entityId: draft.id,
-          metadata: { receiptNo: draft.receiptNo, amount: subtotal.toString(), currencyCode: organization.currencyCode, reference },
+          metadata: { receiptNo: draft.receiptNo, amount: draft.grandTotal.toString(), currencyCode: organization.currencyCode, reference, promotionDiscount: promotionDiscount.toString(), loyaltyDiscount: loyaltyDiscount.toString(), loyaltyPointsRedeemed: Number(redeemPoints) },
         },
       });
       return draft;
@@ -243,7 +291,7 @@ export async function POST(
         secretKey: decryptMpesaSecret(configuration.secretKeyCiphertext),
         environment: configuration.environment as "TEST" | "LIVE",
         email,
-        amountSubunits,
+        amountSubunits: sale.grandTotal.mul(100).toNumber(),
         currencyCode: organization.currencyCode,
         reference,
         callbackUrl: (() => { const url = new URL("/api/payments/paystack/return", request.nextUrl.origin); url.searchParams.set("returnTo", `/organizations/${encodeURIComponent(slug)}/branches/${encodeURIComponent(branchId)}/checkout`); return url.toString(); })(),
@@ -252,6 +300,8 @@ export async function POST(
           organizationId: actor.organizationId,
           branchId: actor.branchId,
           saleId: sale.id,
+          promotionCode: promotionCode || null,
+          loyaltyPointsRedeemed: Number(redeemPoints),
         },
       });
       return NextResponse.json({
@@ -268,6 +318,9 @@ export async function POST(
           data: { status: "FAILED", resultDescription: "Paystack checkout initialization failed.", callbackReceivedAt: new Date() },
         });
         await tx.sale.updateMany({ where: { id: sale.id, branchId: actor.branchId, status: "DRAFT" }, data: { status: "VOIDED" } });
+        await tx.promotionRedemption.deleteMany({ where: { saleId: sale.id } });
+        const redemption = await tx.loyaltyTransaction.findFirst({ where: { saleId: sale.id, type: "REDEEM" } });
+        if (redemption) await tx.loyaltyTransaction.create({ data: { organizationId: actor.organizationId, customerId: redemption.customerId, saleId: sale.id, type: "EARN", points: Math.abs(redemption.points), note: "Restored loyalty points after Paystack checkout initialization failed.", idempotencyKey: "SALE:" + sale.id + ":REDEEM-REVERSAL" } });
       });
       if (error instanceof Error && error.message.includes("MPESA_CONFIG_ENCRYPTION_KEY")) {
         return NextResponse.json({ error: "Payment credential encryption is not available on this deployment." }, { status: 503 });
@@ -275,6 +328,10 @@ export async function POST(
       return NextResponse.json({ error: "Paystack checkout could not be initialized." }, { status: 502 });
     }
   } catch (error) {
+    if (error instanceof Error && ["PROMOTION_NOT_AVAILABLE","PROMOTION_NO_ELIGIBLE_ITEMS","PROMOTION_MINIMUM_NOT_MET","PROMOTION_USAGE_LIMIT_REACHED","PROMOTION_DISCOUNT_EXCEEDS_SALE","LOYALTY_REDEMPTION_UNAVAILABLE","LOYALTY_MINIMUM_NOT_MET","INSUFFICIENT_LOYALTY_POINTS","LOYALTY_DISCOUNT_EXCEEDS_SALE","SALE_TOTAL_MUST_BE_POSITIVE"].includes(error.message)) {
+      const messages: Record<string,string> = { PROMOTION_NOT_AVAILABLE: "Promotion is not active or valid.", PROMOTION_NO_ELIGIBLE_ITEMS: "No cart items qualify for this promotion.", PROMOTION_MINIMUM_NOT_MET: "Promotion minimum subtotal has not been reached.", PROMOTION_USAGE_LIMIT_REACHED: "Promotion usage limit has been reached.", PROMOTION_DISCOUNT_EXCEEDS_SALE: "Promotion discount is not valid for this sale.", LOYALTY_REDEMPTION_UNAVAILABLE: "Loyalty redemption requires an active customer and loyalty programme.", LOYALTY_MINIMUM_NOT_MET: "Redeemed points are below the programme minimum.", INSUFFICIENT_LOYALTY_POINTS: "Customer does not have enough loyalty points.", LOYALTY_DISCOUNT_EXCEEDS_SALE: "Loyalty discount must be less than the remaining sale total.", SALE_TOTAL_MUST_BE_POSITIVE: "The payable total must be greater than zero." };
+      return NextResponse.json({ error: messages[error.message] }, { status: 400 });
+    }
     if (error instanceof Error && error.message.startsWith("Quantity precision")) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
