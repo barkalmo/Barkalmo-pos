@@ -45,8 +45,9 @@ test("branch inbox accepts multiple paired devices in the same branch", async ()
 });
 test("branch inbox durably accepts matching operations and safely retries duplicates", async () => {
   await withServer(async (base, dataDir) => {
-    assert.equal((await send(base, operation())).status, 200);
-    assert.equal((await send(base, operation())).status, 200);
+    const sameOperation = operation();
+    assert.equal((await send(base, sameOperation)).status, 200);
+    assert.equal((await send(base, sameOperation)).status, 200);
     const journal = await readFile(join(dataDir, "operations.jsonl"), "utf8");
     assert.equal(journal.trim().split("\n").length, 1);
     assert.equal(journal.includes('"payload"'), false, "journal must not store plaintext payload");
@@ -99,14 +100,15 @@ test("branch inbox reloads its durable journal after a server restart", async ()
   let instance = await createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin });
   await new Promise(resolve => instance.server.listen(0, "127.0.0.1", resolve));
   const firstAddress = instance.server.address();
-  const firstResponse = await send(`http://127.0.0.1:${firstAddress.port}`, operation("operation_restart_01"));
+  const restartOperation = operation("operation_restart_01");
+  const firstResponse = await send(`http://127.0.0.1:${firstAddress.port}`, restartOperation);
   assert.equal(firstResponse.status, 200);
   await instance.close();
   instance = await createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin });
   await new Promise(resolve => instance.server.listen(0, "127.0.0.1", resolve));
   const secondAddress = instance.server.address();
   try {
-    const retry = await send(`http://127.0.0.1:${secondAddress.port}`, operation("operation_restart_01"));
+    const retry = await send(`http://127.0.0.1:${secondAddress.port}`, restartOperation);
     assert.equal(retry.status, 200);
     assert.equal((await readFile(join(dataDir, "operations.jsonl"), "utf8")).trim().split("\n").length, 1);
   } finally {
