@@ -87,7 +87,7 @@ test("branch inbox reloads its durable journal after a server restart", async ()
   try {
     const retry = await send(`http://127.0.0.1:${secondAddress.port}`, operation("operation_restart_01"));
     assert.equal(retry.status, 200);
-    assert.equal((await readFile(join(dataDir, "operations.jsonl"), "utf8")).trim().split("\\n").length, 1);
+    assert.equal((await readFile(join(dataDir, "operations.jsonl"), "utf8")).trim().split("\n").length, 1);
   } finally {
     await instance.close();
     await rm(dataDir, { recursive: true, force: true });
