@@ -77,7 +77,7 @@ function Devices(p:any){
  const [capabilities,setCapabilities]=useState({print:false,usb:false,serial:false,bluetooth:false});
  const load=useCallback(async()=>{const d=await p.request("/devices");setDevices(d.devices||[]);},[p.request]);
  useEffect(()=>{void load().catch((e:any)=>p.setError(e.message));},[load]);
- useEffect(()=>{const nav=navigator as Navigator & {usb?:unknown;serial?:unknown;bluetooth?:unknown};setCapabilities({print:typeof window.print==="function",usb:Boolean(nav.usb),serial:Boolean(nav.serial),bluetooth:Boolean(nav.bluetooth)});},[]);
+ useEffect(()=>{const frame=window.requestAnimationFrame(()=>{const nav=navigator as Navigator & {usb?:unknown;serial?:unknown;bluetooth?:unknown};setCapabilities({print:typeof window.print==="function",usb:Boolean(nav.usb),serial:Boolean(nav.serial),bluetooth:Boolean(nav.bluetooth)});});return()=>window.cancelAnimationFrame(frame);},[]);
  const types=["POS_TERMINAL","BARCODE_SCANNER","RECEIPT_PRINTER","NETWORK_PRINTER","LABEL_PRINTER","CASH_DRAWER","CUSTOMER_DISPLAY","SCALE","PAYMENT_TERMINAL","TABLET","COMPUTER","OTHER"];
  return <Shell title="Device & terminal management" sub="Register branch equipment, check browser connection capabilities and manage device status. Registration does not itself connect or certify a device." error={p.error} notice={p.notice}>
  <section className={styles.panel}><h2>Browser connection capabilities</h2><p className={styles.muted}>These checks describe this browser only. A supported API does not guarantee that a particular device, driver or protocol will work.</p><div className={styles.metrics}>
