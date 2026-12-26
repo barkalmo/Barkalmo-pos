@@ -9,6 +9,19 @@ CREATE TABLE "PlatformPaymentProvider" (
 );
 CREATE INDEX "PlatformPaymentProvider_enabled_idx" ON "PlatformPaymentProvider"("enabled");
 
+CREATE TABLE "PlatformAdminAuditEvent" (
+  "id" TEXT NOT NULL,
+  "actorUserId" TEXT NOT NULL,
+  "action" VARCHAR(120) NOT NULL,
+  "entityType" VARCHAR(80) NOT NULL,
+  "entityId" VARCHAR(120),
+  "metadata" JSONB,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "PlatformAdminAuditEvent_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX "PlatformAdminAuditEvent_actorUserId_createdAt_idx" ON "PlatformAdminAuditEvent"("actorUserId", "createdAt");
+CREATE INDEX "PlatformAdminAuditEvent_entityType_entityId_idx" ON "PlatformAdminAuditEvent"("entityType", "entityId");
+
 -- Both providers are available by default; platform administrators can disable either.
 INSERT INTO "PlatformPaymentProvider" ("provider", "enabled", "updatedById", "updatedAt")
 VALUES ('MPESA', true, 'system-migration', CURRENT_TIMESTAMP),
