@@ -102,7 +102,7 @@ export async function createBranchServer({ branchScope, deviceTokens, dataDir, d
 
   try {
     const acknowledgements = await readFile(cloudAckPath, "utf8");
-    for (const line of acknowledgements.split("\\n")) {
+    for (const line of acknowledgements.split("\n")) {
       if (!line) continue;
       const item = JSON.parse(line);
       if (typeof item.operationId !== "string" || !records.has(item.operationId)) {
@@ -158,7 +158,7 @@ export async function createBranchServer({ branchScope, deviceTokens, dataDir, d
               if (cloudAcknowledged.has(operation.id)) return;
               const file = await open(cloudAckPath, "a", 0o600);
               try {
-                await file.writeFile(JSON.stringify({ operationId: operation.id, acknowledgedAt: new Date().toISOString() }) + "\\n", "utf8");
+                await file.writeFile(JSON.stringify({ operationId: operation.id, acknowledgedAt: new Date().toISOString() }) + "\n", "utf8");
                 await file.sync();
               } finally { await file.close(); }
               cloudAcknowledged.add(operation.id);
