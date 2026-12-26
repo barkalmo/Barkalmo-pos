@@ -6,12 +6,12 @@ import styles from "./pos-checkout.module.css";
 
 type Product = { id: string; name: string; sku: string; unitPrice: string; unitOfMeasure: string; quantityScale: number; trackInventory: boolean; branchStock: string; codes: { value: string; type: string }[] };
 type CartLine = { product: Product; quantity: string };
-type Customer = { id: string; customerCode: string; displayName: string; phone: string | null; pointsBalance: number };
+type Customer = { id: string; customerCode: string; displayName: string; email: string | null; phone: string | null; pointsBalance: number };
 type LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
 type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; promotionDiscount: string; promotion: { name: string; code: string | null; discount: string } | null; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
 type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; loyaltyDiscount?: string; loyaltyPointsRedeemed?: number; promotionDiscount?: string; customer?: { displayName: string; customerCode: string } | null; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
-const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER"];
+const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER", "PAYSTACK"];
 const money = (value: string | number) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
@@ -20,6 +20,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram>({ enabled: false, earnPointsPerCurrency: "1", redemptionValuePerPoint: "0.01", minimumRedemptionPoints: 100 });
   const [customerId, setCustomerId] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
   const [redeemPoints, setRedeemPoints] = useState("0");
   const [promotionCode, setPromotionCode] = useState("");
   const [history, setHistory] = useState<SaleHistory[]>([]);
@@ -88,6 +89,20 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
     setSaving(true); setError(""); setNotice("");
     const receiptNo = `POS-${Date.now()}-${crypto.randomUUID()}`;
     try {
+      if (paymentMethod === "PAYSTACK") {
+        if (promotionCode.trim() || requestedPoints > 0) throw new Error("POS Paystack checkout currently requires promotion and loyalty discounts to be cleared.");
+        const response = await fetch(`${base}/sales/paystack`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: customerEmail.trim() || selectedCustomer?.email || "", customerId: customerId || null, promotionCode: "", redeemPoints: 0, lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Paystack checkout could not be started.");
+        if (typeof data.authorizationUrl !== "string" || !data.authorizationUrl.startsWith("https://checkout.paystack.com/")) throw new Error("Paystack returned an invalid checkout address.");
+        setNotice("Opening secure Paystack checkout…");
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
       const response = await fetch(`${base}/sales`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -148,17 +163,18 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
             <div className={styles.lineControls}><input aria-label={`Quantity for ${line.product.name}`} type="number" min="0.001" step={1 / (10 ** line.product.quantityScale)} value={line.quantity} onChange={(e) => updateQuantity(line.product.id, e.target.value)} /><strong>KES {money(Number(line.product.unitPrice) * Number(line.quantity || 0))}</strong><button type="button" onClick={() => removeProduct(line.product.id)} aria-label={`Remove ${line.product.name}`}>×</button></div>
           </div>)}</div>}
           <div className={styles.payment}>
-            <label>Customer (optional)<select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>
+            <label>Customer (optional)<select value={customerId} onChange={(e) => { const nextId = e.target.value; setCustomerId(nextId); setCustomerEmail(customers.find((customer) => customer.id === nextId)?.email || ""); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>
             {selectedCustomer && <p>{selectedCustomer.pointsBalance.toLocaleString()} loyalty points available for {selectedCustomer.displayName}.</p>}
+            {paymentMethod === "PAYSTACK" && <label>Customer email for Paystack<input type="email" value={customerEmail || selectedCustomer?.email || ""} onChange={(e) => setCustomerEmail(e.target.value)} maxLength={254} placeholder="customer@example.com" autoComplete="email" required /></label>}
             <label>Promotion code (optional)<input value={promotionCode} onChange={(e) => setPromotionCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={40} placeholder="Enter offer code" /></label>
             {selectedCustomer && loyaltyProgram.enabled && <label>Redeem points (minimum {loyaltyProgram.minimumRedemptionPoints})<input type="number" min="0" max={selectedCustomer.pointsBalance} step="1" value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)} /><small>Estimated discount: KES {money(estimatedDiscount)}. Final eligibility is checked securely during checkout.</small></label>}
           </div>
           <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div>{promotionCode && <div><span>Promotion</span><strong>Validated at checkout</strong></div>}{estimatedDiscount > 0 && <div><span>Loyalty discount</span><strong>− KES {money(estimatedDiscount)}</strong></div>}<div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(estimatedDue)}</strong></div></div>
           <div className={styles.payment}>
             <label>Payment method<select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
-            {paymentMethod !== "CASH" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
-            <button type="button" className={styles.checkout} disabled={!cart.length || estimatedDue <= 0 || saving} onClick={checkout}>{saving ? "Processing sale…" : promotionCode ? "Complete sale · apply promotion" : `Complete sale · KES ${money(estimatedDue)}`}</button>
-            <p>Prices are loaded from the organization catalogue. Inventory is checked and decremented on the server during checkout.</p>
+            {paymentMethod !== "CASH" && paymentMethod !== "PAYSTACK" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
+            <button type="button" className={styles.checkout} disabled={!cart.length || estimatedDue <= 0 || saving} onClick={checkout}>{saving ? "Processing…" : paymentMethod === "PAYSTACK" ? `Continue to Paystack · KES ${money(estimatedDue)}` : promotionCode ? "Complete sale · apply promotion" : `Complete sale · KES ${money(estimatedDue)}`}</button>
+            <p>Prices are loaded from the organisation catalogue. For Paystack, the sale remains pending and stock is only committed after the verified payment webhook.</p>
           </div>
         </aside>
       </div>
