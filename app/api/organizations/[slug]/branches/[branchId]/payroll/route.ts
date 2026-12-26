@@ -58,7 +58,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }),
       prisma.publicHoliday.findMany({
         where: { organizationId: actor.organizationId, branchId: actor.branchId, paid: true, holidayDate: { gte: periodStart, lte: periodEnd } },
-        select: { holidayDate: true, appliesToAll: true, membershipIds: true },
+        select: { holidayDate: true, appliesToAll: true, membershipIds: true, paidHours: true },
       }),
     ]);
     const attendanceByMembership = new Map<string, { days: Set<number>; hours: Prisma.Decimal }>();
@@ -79,9 +79,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const lines = profiles.map(p => {
       const unpaidLeaveDays = Math.min(daysInMonth, unpaidDaysByMembership.get(p.membershipId)?.size ?? 0);
       const recorded = attendanceByMembership.get(p.membershipId) ?? { days: new Set<number>(), hours: new Prisma.Decimal(0) };
-      const paidHolidayDays = p.payBasis === "DAILY" ? paidHolidays.filter(h => h.appliesToAll || h.membershipIds.includes(p.membershipId)).filter(h => !recorded.days.has(h.holidayDate.getTime())).length : 0;
+      const employeeHolidays = paidHolidays.filter(h => h.appliesToAll || h.membershipIds.includes(p.membershipId)).filter(h => !recorded.days.has(h.holidayDate.getTime()));
+      const paidHolidayDates = [...new Set(employeeHolidays.map(h => h.holidayDate.getTime()))];
+      const paidHolidayDays = p.payBasis === "DAILY" ? paidHolidayDates.length : 0;
+      const paidHolidayHours = p.payBasis === "HOURLY" ? employeeHolidays.reduce((sum, h) => sum.plus(h.paidHours), new Prisma.Decimal(0)) : new Prisma.Decimal(0);
       const attendanceDays = new Prisma.Decimal(recorded.days.size + paidHolidayDays);
-      const attendanceHours = recorded.hours;
+      const attendanceHours = recorded.hours.plus(paidHolidayHours);
       const grossPay = p.payBasis === "FIXED_MONTHLY"
         ? p.baseSalary.plus(p.fixedAllowance)
         : p.payBasis === "DAILY"
