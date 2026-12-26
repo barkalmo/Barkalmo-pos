@@ -304,3 +304,45 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Unable to save encrypted payment provider settings." }, { status: 500 });
   }
 }
+
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+  if (!isSameRequestOrigin(request)) return NextResponse.json({ error: "Request origin not allowed." }, { status: 403 });
+  const { slug } = await params;
+  let input: Record<string, unknown>;
+  try { input = await request.json(); } catch { return NextResponse.json({ error: "A valid JSON body is required." }, { status: 400 }); }
+  if (input.provider !== "MPESA" && input.provider !== "PAYSTACK") return NextResponse.json({ error: "Choose M-Pesa or Paystack." }, { status: 400 });
+  try {
+    const actor = await actorFor(slug);
+    if ("response" in actor) return actor.response;
+    if (input.provider === "MPESA") {
+      const config = await prisma.mpesaConfiguration.findUnique({ where: { organizationId: actor.organization.id } });
+      if (!config) return NextResponse.json({ error: "Save M-Pesa settings before testing the connection." }, { status: 409 });
+      const baseUrl = config.environment === "PRODUCTION" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
+      const basic = Buffer.from(decryptMpesaSecret(config.consumerKeyCiphertext) + ":" + decryptMpesaSecret(config.consumerSecretCiphertext)).toString("base64");
+      const response = await fetch(baseUrl + "/oauth/v1/generate?grant_type=client_credentials", {
+        headers: { Authorization: "Basic " + basic, Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await response.json().catch(() => null) as { access_token?: string } | null;
+      if (!response.ok || !data?.access_token) return NextResponse.json({ error: "Daraja could not authenticate these saved credentials. Check the shortcode, environment and merchant keys." }, { status: 502 });
+      return NextResponse.json({ success: true, provider: "MPESA", environment: config.environment, message: "Daraja authentication succeeded. No payment was initiated." });
+    }
+    const config = await prisma.paystackConfiguration.findUnique({ where: { organizationId: actor.organization.id } });
+    if (!config) return NextResponse.json({ error: "Save Paystack settings before testing the connection." }, { status: 409 });
+    const secretKey = decryptMpesaSecret(config.secretKeyCiphertext);
+    const response = await fetch("https://api.paystack.co/balance", {
+      headers: { Authorization: "Bearer " + secretKey, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json().catch(() => null) as { status?: boolean; message?: string } | null;
+    if (!response.ok || !data?.status) return NextResponse.json({ error: "Paystack could not authenticate these saved credentials. Check the key and environment." }, { status: 502 });
+    return NextResponse.json({ success: true, provider: "PAYSTACK", environment: config.environment, message: "Paystack authentication succeeded. No payment was initiated." });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("MPESA_CONFIG_ENCRYPTION_KEY")) return NextResponse.json({ error: "Platform credential encryption is not active on this deployment yet. The saved encryption key will apply after the next deployment." }, { status: 503 });
+    return NextResponse.json({ error: "Unable to test the saved payment provider connection." }, { status: 502 });
+  }
+}
