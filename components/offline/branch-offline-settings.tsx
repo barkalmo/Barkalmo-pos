@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { saveOfflinePairingToken } from "@/lib/offline/indexeddb-store";
 
 type Device = { id: string; name: string; deviceType: string; status: string };
 type Configuration = { enabled: boolean; storageMode: "DEVICE" | "BRANCH_LAN" | "HYBRID"; branchServerUrl: string | null; updatedAt: string | null };
 
 export function BranchOfflineSettings({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
   const base = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}`, [organizationSlug, branchId]);
+  const [scope, setScope] = useState<{ organizationId: string; branchId: string } | null>(null);
   const [configuration, setConfiguration] = useState<Configuration>({ enabled: false, storageMode: "DEVICE", branchServerUrl: null, updatedAt: null });
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
@@ -29,6 +31,7 @@ export function BranchOfflineSettings({ organizationSlug, branchId }: { organiza
       if (!active) return;
       if (!settings.response.ok) throw new Error(settings.data.error || "Unable to load offline settings.");
       if (!deviceResult.response.ok) throw new Error(deviceResult.data.error || "Unable to load registered devices.");
+      setScope(settings.data.scope);
       const config = settings.data.configuration as Configuration;
       setConfiguration(config);
       setEnabled(config.enabled);
@@ -70,6 +73,18 @@ export function BranchOfflineSettings({ organizationSlug, branchId }: { organiza
       setMessage("A new one-time device token was created. Previous tokens for this device were revoked.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create device pairing.");
+    } finally { setSaving(false); }
+  }
+
+  async function saveTokenToThisTerminal() {
+    if (!scope || !selectedDeviceId || !pairingToken) return;
+    setSaving(true); setError("");
+    try {
+      await saveOfflinePairingToken({ ...scope, deviceId: selectedDeviceId }, pairingToken);
+      localStorage.setItem(`barkalmo-offline-device:${scope.organizationId}:${scope.branchId}`, selectedDeviceId);
+      setMessage("Pairing token saved encrypted in this browser for the selected POS terminal. This browser must be used as that terminal.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to save the pairing token on this terminal.");
     } finally { setSaving(false); }
   }
 
@@ -133,6 +148,7 @@ export function BranchOfflineSettings({ organizationSlug, branchId }: { organiza
           <strong>One-time pairing token</strong>
           <textarea readOnly rows={3} value={pairingToken} style={{ display: "block", width: "100%", marginTop: 6 }} />
           <button type="button" onClick={() => void navigator.clipboard.writeText(pairingToken)}>Copy token</button>
+          <button type="button" disabled={saving || !scope} onClick={() => void saveTokenToThisTerminal()}>Save securely on this POS terminal</button>
           <p style={{ color: "#b54708", fontSize: 13 }}>It will not be retrievable after leaving this page. Rotating again revokes this token.</p>
         </div>}
       </section>
