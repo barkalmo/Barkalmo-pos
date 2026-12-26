@@ -2,7 +2,7 @@ services:
   barkalmo-branch-inbox:
     build:
       context: .
-      dockerfile: offline-server/Dockerfile
+      dockerfile: Dockerfile
     image: barkalmo-branch-inbox:local
     restart: unless-stopped
     env_file:
