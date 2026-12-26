@@ -73,6 +73,26 @@ test("branch inbox restricts browser origins", async () => {
     assert.equal(response.status, 403);
   });
 });
+test("branch inbox reloads its durable journal after a server restart", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "barkalmo-restart-"));
+  let instance = await createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin });
+  await new Promise(resolve => instance.server.listen(0, "127.0.0.1", resolve));
+  const firstAddress = instance.server.address();
+  const firstResponse = await send(`http://127.0.0.1:${firstAddress.port}`, operation("operation_restart_01"));
+  assert.equal(firstResponse.status, 200);
+  await instance.close();
+  instance = await createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin });
+  await new Promise(resolve => instance.server.listen(0, "127.0.0.1", resolve));
+  const secondAddress = instance.server.address();
+  try {
+    const retry = await send(`http://127.0.0.1:${secondAddress.port}`, operation("operation_restart_01"));
+    assert.equal(retry.status, 200);
+    assert.equal((await readFile(join(dataDir, "operations.jsonl"), "utf8")).trim().split("\\n").length, 1);
+  } finally {
+    await instance.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
 test("branch inbox refuses unsafe configuration", async () => {
   await assert.rejects(createBranchServer({ branchScope, deviceTokens: {}, dataDir: tmpdir(), dataKey, allowedOrigin }));
   await assert.rejects(createBranchServer({ branchScope: "org:branch:device", deviceTokens, dataDir: tmpdir(), dataKey, allowedOrigin }));
