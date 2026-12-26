@@ -1,17 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import styles from "./online-orders.module.css";
 
 type OrderLine = { id: string; productName: string; sku: string; quantity: string; unitPrice: string; lineTotal: string };
 type OrderRefund = { id: string; amount: string; providerReference: string; reason: string; createdAt: string };
+type MpesaPayment = { id: string; status: "PENDING" | "SUCCESS" | "FAILED" | "DUPLICATE"; phoneNumber: string; amount: string; mpesaReceiptNumber: string | null; createdAt: string };
 type Order = {
   id: string; reference: string; customerName: string; customerPhone: string; customerEmail: string | null;
   fulfillmentType: "PICKUP" | "DELIVERY"; deliveryAddress: string | null; customerNote: string | null;
   status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;
   paymentStatus: "PENDING" | "PAID_VERIFIED" | "PARTIALLY_REFUNDED" | "FAILED" | "REFUNDED"; paymentReference: string | null; paymentMethod: string | null;
-  createdAt: string; lines: OrderLine[]; refunds: OrderRefund[];
+  createdAt: string; lines: OrderLine[]; refunds: OrderRefund[]; mpesaPayments: MpesaPayment[];
 };
 const money = (value: string) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const labels: Record<Order["status"], string> = { NEW: "New", CONFIRMED: "Confirmed", READY: "Ready", FULFILLED: "Fulfilled", CANCELLED: "Cancelled" };
@@ -29,6 +30,12 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [mpesaSettingsOpen, setMpesaSettingsOpen] = useState(false);
+  const [mpesaSettingsLoading, setMpesaSettingsLoading] = useState(false);
+  const [mpesaSettingsSaving, setMpesaSettingsSaving] = useState(false);
+  const [mpesaConfigExists, setMpesaConfigExists] = useState(false);
+  const [mpesaForm, setMpesaForm] = useState({ businessShortCode: "", environment: "SANDBOX", transactionType: "CustomerPayBillOnline", consumerKey: "", consumerSecret: "", passkey: "" });
+  const configBase = useMemo(() => `/api/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/payments/mpesa/config`, [organizationSlug, branchId]);
   const load = useCallback(async () => {
     try {
       const params = new URLSearchParams({ page: "1", status: filter });
@@ -44,6 +51,61 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
     finally { setLoading(false); }
   }, [base, filter, search]);
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 250); return () => window.clearTimeout(timer); }, [load]);
+
+  async function requestMpesa(order: Order) {
+    const phoneNumber = window.prompt("Enter the customer's Safaricom number (07…, 01… or 254…):");
+    if (!phoneNumber?.trim()) return;
+    setBusy(order.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${base}/${encodeURIComponent(order.id)}/mpesa`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumber: phoneNumber.trim(), idempotencyKey: crypto.randomUUID() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "M-Pesa request could not be started.");
+      setNotice(result.message || `M-Pesa prompt sent for order ${order.reference}. Payment remains pending until Safaricom confirms it.`);
+      await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "M-Pesa request could not be started."); }
+    finally { setBusy(""); }
+  }
+
+  async function openMpesaSettings() {
+    setMpesaSettingsOpen(value => !value);
+    if (mpesaSettingsOpen) return;
+    setMpesaSettingsLoading(true); setError("");
+    try {
+      const response = await fetch(configBase, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Only an organisation administrator can manage M-Pesa settings.");
+      if (result.configuration) {
+        setMpesaConfigExists(true);
+        setMpesaForm(current => ({ ...current, businessShortCode: result.configuration.businessShortCode, environment: result.configuration.environment, transactionType: result.configuration.transactionType }));
+      } else setMpesaConfigExists(false);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load M-Pesa settings."); }
+    finally { setMpesaSettingsLoading(false); }
+  }
+
+  async function saveMpesaSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setMpesaSettingsSaving(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(configBase, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mpesaForm),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "M-Pesa settings could not be saved.");
+      setMpesaConfigExists(true);
+      setMpesaForm(current => ({ ...current, consumerKey: "", consumerSecret: "", passkey: "" }));
+      setNotice("Daraja credentials encrypted and saved. A sandbox or production payment still needs to be tested by an authorised merchant administrator.");
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "M-Pesa settings could not be saved."); }
+    finally { setMpesaSettingsSaving(false); }
+  }
+
+  useEffect(() => {
+    if (!orders.some(order => order.mpesaPayments?.some(payment => payment.status === "PENDING"))) return;
+    const timer = window.setInterval(() => { void load(); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [orders, load]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -122,8 +184,21 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
   }
 
   return <main className={styles.page}>
-    <header className={styles.header}><div><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/checkout`} className={styles.back}>← Back to POS</Link><span className={styles.kicker}>CUSTOMER COMMERCE</span><h1>Online orders</h1><p>Review customer requests, confirm availability and manage fulfilment.</p></div><button className={styles.refresh} onClick={() => void load()}>↻ Refresh</button></header>
+    <header className={styles.header}><div><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/checkout`} className={styles.back}>← Back to POS</Link><span className={styles.kicker}>CUSTOMER COMMERCE</span><h1>Online orders</h1><p>Review customer requests, confirm availability and manage fulfilment.</p></div><div className={styles.headerActions}><button className={styles.refresh} onClick={() => void load()}>↻ Refresh</button><button className={styles.refresh} onClick={() => void openMpesaSettings()}>M-Pesa setup</button></div></header>
     {error && <div className={styles.error} role="alert">{error}</div>}{notice && <div className={styles.success} role="status">{notice}</div>}
+    {mpesaSettingsOpen && <section className={styles.mpesaSettings}>
+      <div><span className={styles.kicker}>PAYMENT PROVIDER</span><h2>M-Pesa Daraja configuration</h2><p>{mpesaConfigExists ? "A merchant configuration is saved. Secrets are encrypted and never returned to this screen." : "Connect an authorised organisation-owned Daraja account. Use sandbox credentials for testing before enabling production."}</p></div>
+      <form onSubmit={saveMpesaSettings}>
+        <label>Business shortcode<input value={mpesaForm.businessShortCode} onChange={e => setMpesaForm(v => ({ ...v, businessShortCode: e.target.value }))} required maxLength={7} inputMode="numeric" /></label>
+        <label>Environment<select value={mpesaForm.environment} onChange={e => setMpesaForm(v => ({ ...v, environment: e.target.value }))}><option value="SANDBOX">Sandbox</option><option value="PRODUCTION">Production</option></select></label>
+        <label>Transaction type<select value={mpesaForm.transactionType} onChange={e => setMpesaForm(v => ({ ...v, transactionType: e.target.value }))}><option value="CustomerPayBillOnline">PayBill</option><option value="CustomerBuyGoodsOnline">Buy Goods / Till</option></select></label>
+        <label>Consumer key<input type="password" autoComplete="new-password" value={mpesaForm.consumerKey} onChange={e => setMpesaForm(v => ({ ...v, consumerKey: e.target.value }))} required /></label>
+        <label>Consumer secret<input type="password" autoComplete="new-password" value={mpesaForm.consumerSecret} onChange={e => setMpesaForm(v => ({ ...v, consumerSecret: e.target.value }))} required /></label>
+        <label>STK passkey<input type="password" autoComplete="new-password" value={mpesaForm.passkey} onChange={e => setMpesaForm(v => ({ ...v, passkey: e.target.value }))} required /></label>
+        <button type="submit" disabled={mpesaSettingsSaving || mpesaSettingsLoading}>{mpesaSettingsSaving ? "Saving encrypted credentials…" : "Save M-Pesa settings"}</button>
+      </form>
+      <p className={styles.disclaimer}>Only enter credentials belonging to this organisation&apos;s authorised merchant account. Do not share credentials in chat. Server-side encryption must be enabled by the deployment administrator before credentials can be saved.</p>
+    </section>}
     <section className={styles.metrics}><article><span>New orders</span><strong>{counts.NEW}</strong></article><article><span>Confirmed</span><strong>{counts.CONFIRMED}</strong></article><article><span>Ready for collection</span><strong>{counts.READY}</strong></article><article><span>All orders</span><strong>{totalOrders}</strong></article></section>
     <section className={styles.listCard}><div className={styles.listHead}><div><span className={styles.kicker}>BRANCH INBOX</span><h2>Order queue</h2></div><div className={styles.queueTools}><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer, phone or order…" aria-label="Search online orders"/><select value={filter} onChange={e => setFilter(e.target.value)}><option value="ALL">All orders</option><option value="NEW">New</option><option value="CONFIRMED">Confirmed</option><option value="READY">Ready</option><option value="FULFILLED">Fulfilled</option><option value="CANCELLED">Cancelled</option></select></div></div>
       {loading ? <div className={styles.empty}>Loading orders…</div> : visible.length === 0 ? <div className={styles.empty}>No orders in this view yet. New customer requests will appear here.</div> :
@@ -133,6 +208,7 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
         <div className={styles.lines}>{order.lines.map(line => <div key={line.id}><span>{line.productName} <small>({line.sku})</small> × {line.quantity}</span><b>KES {money(line.lineTotal)}</b></div>)}</div>
         {order.customerNote && <p className={styles.note}><b>Customer note:</b> {order.customerNote}</p>}
         <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus === "PARTIALLY_REFUNDED" ? "Partially refunded" : order.paymentStatus}</span><div>{actions(order)}{(order.paymentStatus === "PAID_VERIFIED" || order.paymentStatus === "PARTIALLY_REFUNDED") && <button className={styles.refresh} onClick={() => void refund(order)} disabled={busy === order.id}>Record refund</button>}</div></div>
+        {order.mpesaPayments?.length > 0 && <div className={styles.lines}><b>M-Pesa attempts</b>{order.mpesaPayments.map(payment => <div key={payment.id}><span>{payment.status} · {payment.phoneNumber} · KES {money(payment.amount)}</span><b>{payment.mpesaReceiptNumber || new Date(payment.createdAt).toLocaleString()}</b></div>)}</div>}
         {order.refunds.length > 0 && <div className={styles.lines}><b>Refund history</b>{order.refunds.map(item => <div key={item.id}><span>KES {money(item.amount)} · {item.reason} <small>({item.providerReference})</small></span><b>{new Date(item.createdAt).toLocaleString()}</b></div>)}</div>}
       </article>)}</div>}
       {hasMore && <div className={styles.loadMore}><span>{orders.length} loaded · {totalOrders} total</span><button type="button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more orders"}</button></div>}
