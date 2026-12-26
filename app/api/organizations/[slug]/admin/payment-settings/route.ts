@@ -231,6 +231,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const publicKey =
       typeof input.publicKey === "string" ? input.publicKey.trim() : current?.publicKey ?? "";
     const secretKey = typeof input.secretKey === "string" ? input.secretKey.trim() : "";
+    const webhookSecret = typeof input.webhookSecret === "string" ? input.webhookSecret.trim() : "";
     const environment =
       typeof input.environment === "string" ? input.environment : current?.environment ?? "TEST";
     const expectedPrefix = environment === "LIVE" ? "pk_live_" : "pk_test_";
@@ -242,7 +243,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       publicKey.length > 300 ||
       (!current && !secretKey) ||
       (current && current.environment !== environment && !secretKey) ||
-      (secretKey && (!secretKey.startsWith(secretPrefix) || secretKey.length > 500))
+      (secretKey && (!secretKey.startsWith(secretPrefix) || secretKey.length > 500)) ||
+      (webhookSecret && (!webhookSecret.startsWith("whsec_") || webhookSecret.length > 500))
     ) {
       return NextResponse.json(
         { error: "Enter a matching Paystack public key, secret key and environment. Existing secret keys can be retained by leaving the secret field blank." },
@@ -256,6 +258,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         organizationId: actor.organization.id,
         publicKey,
         secretKeyCiphertext: encryptMpesaSecret(secretKey),
+        ...(webhookSecret ? { webhookSecretCiphertext: encryptMpesaSecret(webhookSecret) } : {}),
         environment,
         enabled,
         updatedById: actor.session.user.id,
@@ -266,6 +269,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         enabled,
         updatedById: actor.session.user.id,
         ...(secretKey ? { secretKeyCiphertext: encryptMpesaSecret(secretKey) } : {}),
+        ...(webhookSecret ? { webhookSecretCiphertext: encryptMpesaSecret(webhookSecret) } : {}),
       },
     });
 
@@ -276,7 +280,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         action: "payments.paystack.configuration_updated",
         entityType: "PaystackConfiguration",
         entityId: saved.id,
-        metadata: { environment, enabled, credentialsChanged: Boolean(secretKey) },
+        metadata: { environment, enabled, credentialsChanged: Boolean(secretKey || webhookSecret) },
       },
     });
 
