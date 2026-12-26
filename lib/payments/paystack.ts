@@ -9,6 +9,7 @@ export async function initializePaystackTransaction(input: {
   environment: PaystackEnvironment;
   email: string;
   amountSubunits: number;
+  currencyCode: string;
   reference: string;
   callbackUrl: string;
   metadata: Record<string, string>;
