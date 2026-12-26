@@ -235,6 +235,7 @@ model User {
   processedOnlineOrderRefunds OnlineOrderRefund[] @relation("OnlineOrderRefundProcessor")
   cashierCashMovements CashMovement[] @relation("CashMovementActor")
   initiatedMpesaPayments MpesaPayment[]
+  initiatedPaystackPayments PaystackPayment[]
   recordedSubscriptionPayments SubscriptionPayment[]
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
@@ -426,6 +427,7 @@ model Branch {
   onlineOrderRefunds OnlineOrderRefund[]
   onlineStockReservations OnlineStockReservation[]
   mpesaPayments MpesaPayment[]
+  paystackPayments PaystackPayment[]
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
   cashierShifts CashierShift[]
