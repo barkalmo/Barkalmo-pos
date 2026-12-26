@@ -24,8 +24,11 @@ export function validateLanServerUrl(raw: string): URL {
 export type LanSyncAcknowledgement = { operationId: string; accepted: true };
 
 export class LanServerHttpError extends Error {
-  constructor(public readonly status: number) {
+  readonly status: number;
+
+  constructor(status: number) {
     super(`Branch server sync failed (${status}).`);
+    this.status = status;
     this.name = "LanServerHttpError";
   }
 }
