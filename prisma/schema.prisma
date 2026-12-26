@@ -289,6 +289,7 @@ model Organization {
   onlineOrderRefunds OnlineOrderRefund[]
   onlineStockReservations OnlineStockReservation[]
   mpesaConfiguration MpesaConfiguration?
+  paystackConfiguration PaystackConfiguration?
   mpesaPayments MpesaPayment[]
   subscription Subscription?
   subscriptionInvoices SubscriptionInvoice[]
@@ -1489,6 +1490,22 @@ model MpesaConfiguration {
   organization              Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @updatedAt
+  @@index([enabled])
+}
+
+
+model PaystackConfiguration {
+  id                       String   @id @default(cuid())
+  organizationId           String   @unique
+  publicKey                String   @db.VarChar(300)
+  secretKeyCiphertext      String
+  webhookSecretCiphertext String
+  environment              String   @default("TEST") @db.VarChar(12)
+  enabled                  Boolean  @default(false)
+  updatedById              String
+  organization             Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
   @@index([enabled])
 }
 
