@@ -100,7 +100,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const expectedPrefix = environment === "LIVE" ? "pk_live_" : "pk_test_";
     const secretPrefix = environment === "LIVE" ? "sk_live_" : "sk_test_";
     if (!["TEST", "LIVE"].includes(environment) || !publicKey.startsWith(expectedPrefix) || publicKey.length > 300 ||
-        (!current && !secretKey) || (secretKey && (!secretKey.startsWith(secretPrefix) || secretKey.length > 500))) {
+        (!current && !secretKey) || (current && current.environment !== environment && !secretKey) || (secretKey && (!secretKey.startsWith(secretPrefix) || secretKey.length > 500))) {
       return NextResponse.json({ error: "Enter a matching Paystack public key, secret key and environment. Existing secret keys can be retained by leaving the secret field blank." }, { status: 400 });
     }
     const saved = await prisma.paystackConfiguration.upsert({
