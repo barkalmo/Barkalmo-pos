@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import styles from "./pos-checkout.module.css";
 import { findProductForScan } from "@/lib/domain/barcode-scanner";
@@ -47,6 +47,8 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const [branchServerUrl, setBranchServerUrl] = useState<string | undefined>();
   const [isOnline, setIsOnline] = useState(true);
   const [syncMessage, setSyncMessage] = useState("");
+  const [offlineOperationId, setOfflineOperationId] = useState("");
+  const offlineDraftLoaded = useRef(false);
 
   const load = useCallback(async () => {
     setError("");
@@ -150,6 +152,40 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   }, []);
 
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+
+  useEffect(() => {
+    const operationId = new URLSearchParams(window.location.search).get("offlineOperationId") || "";
+    if (!operationId || loading || products.length === 0 || offlineDraftLoaded.current) return;
+    offlineDraftLoaded.current = true;
+    let active = true;
+    void (async () => {
+      const response = await fetch(`${base}/offline-operations/${encodeURIComponent(operationId)}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load this offline cash draft.");
+      const lines = data.operation?.payload?.lines;
+      if (!Array.isArray(lines) || lines.length < 1 || lines.length > 100) throw new Error("The offline draft has an invalid cart.");
+      const restored: CartLine[] = lines.map((item: unknown) => {
+        if (!item || typeof item !== "object") throw new Error("The offline draft contains an invalid line.");
+        const line = item as Record<string, unknown>;
+        if (typeof line.productId !== "string" || typeof line.quantity !== "string" || !/^\d{1,12}(?:\.\d{1,3})?$/.test(line.quantity)) throw new Error("The offline draft contains an invalid product quantity.");
+        const product = products.find(candidate => candidate.id === line.productId);
+        if (!product) throw new Error("A product from this offline draft is no longer in the current branch catalogue.");
+        return { product, quantity: line.quantity };
+      });
+      if (!active) return;
+      setCart(restored);
+      setPaymentMethod("CASH");
+      setOfflineOperationId(operationId);
+      setNotice("Offline cash draft loaded. Review the cart and complete checkout online. Current server prices, cashier shift and stock will be revalidated before the sale is posted.");
+      const url = new URL(window.location.href);
+      url.searchParams.delete("offlineOperationId");
+      window.history.replaceState({}, "", url.toString());
+    })().catch(caught => {
+      if (active) setError(caught instanceof Error ? caught.message : "Unable to load the offline cash draft.");
+      offlineDraftLoaded.current = false;
+    });
+    return () => { active = false; };
+  }, [base, loading, products]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const reference = params.get("reference") || "";
@@ -260,9 +296,11 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
     setSaving(true); setError(""); setNotice("");
     try {
       if (!navigator.onLine) {
+        if (offlineOperationId) throw new Error("Reconnect to the internet to reconcile this uploaded offline draft. Do not save it as a second offline operation.");
         await saveOfflineCashDraft();
         return;
       }
+      if (offlineOperationId && paymentMethod !== "CASH") throw new Error("An offline cash draft must be reconciled as a cash sale.");
       if (paymentMethod === "PAYSTACK") {
                 const response = await fetch(`${base}/sales/paystack`, {
           method: "POST",
@@ -281,7 +319,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
         response = await fetch(`${base}/sales`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+          body: JSON.stringify({ paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), offlineOperationId: offlineOperationId || null, lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
         });
       } catch (networkError) {
         if (networkError instanceof TypeError) {
@@ -291,7 +329,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
       }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Checkout could not be completed");
-      setReceipt(data.sale); setCart([]); setPaymentReference(""); setSearch(""); setRedeemPoints("0"); setPromotionCode("");
+      setReceipt(data.sale); setCart([]); setPaymentReference(""); setSearch(""); setRedeemPoints("0"); setPromotionCode(""); setOfflineOperationId("");
       setNotice("Sale completed and receipt created.");
       await load();
     } catch (caught) {

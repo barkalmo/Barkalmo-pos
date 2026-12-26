@@ -5,6 +5,7 @@ import { PaymentMethod, Prisma, PromotionDiscountType, SaleStatus } from "@/gene
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
+import { matchesOfflineCashDraft } from "@/lib/offline/reconcile";
 
 export const runtime = "nodejs";
 const METHODS = new Set(Object.values(PaymentMethod));
@@ -134,11 +135,14 @@ export async function POST(
   const customerId = typeof payload.customerId === "string" && payload.customerId.trim() ? payload.customerId.trim() : null;
   const redeemPoints = payload.redeemPoints === undefined ? 0 : payload.redeemPoints;
   const promotionCode = typeof payload.promotionCode === "string" ? payload.promotionCode.trim().toUpperCase() : "";
+  const offlineOperationId = typeof payload.offlineOperationId === "string" ? payload.offlineOperationId : null;
   const lines = payload.lines;
   if (!/^POS-[A-Za-z0-9-]{12,80}$/.test(receiptNo) || !METHODS.has(paymentMethod as PaymentMethod) || paymentMethod === "CREDIT" ||
       paymentReference.length > 120 || promotionCode.length > 40 || (payload.promotionCode !== undefined && typeof payload.promotionCode !== "string") ||
       (payload.customerId !== undefined && payload.customerId !== null && typeof payload.customerId !== "string") ||
       !Number.isInteger(redeemPoints) || Number(redeemPoints) < 0 || Number(redeemPoints) > 10000000 ||
+      (payload.offlineOperationId !== undefined && payload.offlineOperationId !== null &&
+        (typeof payload.offlineOperationId !== "string" || !/^[A-Za-z0-9_-]{12,100}$/.test(payload.offlineOperationId))) ||
       !Array.isArray(lines) || lines.length < 1 || lines.length > 100) {
     return NextResponse.json({ error: "Receipt number, payment method, customer or cart lines are invalid." }, { status: 400 });
   }
@@ -164,6 +168,17 @@ export async function POST(
         select: { id: true },
       });
       if (!activeShift) throw new Error("CASHIER_SHIFT_REQUIRED");
+      if (offlineOperationId) {
+        if (paymentMethod !== "CASH" || customerId || Number(redeemPoints) !== 0 || promotionCode) throw new Error("OFFLINE_DRAFT_REQUIRES_BASIC_CASH");
+        const operation = await tx.offlineOperation.findFirst({
+          where: { operationId: offlineOperationId, organizationId: actor.organizationId, branchId: actor.branchId, kind: "SALE_DRAFT", status: { in: ["PENDING", "CONFLICT"] } },
+          select: { payload: true },
+        });
+        if (!operation) throw new Error("OFFLINE_OPERATION_UNAVAILABLE");
+        if (!matchesOfflineCashDraft(operation.payload, new Map([...quantities.entries()].map(([productId, quantity]) => [productId, quantity.toString()])))) {
+          throw new Error("OFFLINE_DRAFT_CONTENT_MISMATCH");
+        }
+      }
       const products = await tx.product.findMany({
         where: { organizationId: actor.organizationId, id: { in: [...quantities.keys()] }, status: "ACTIVE" },
         select: { id: true, name: true, sku: true, unitPrice: true, quantityScale: true, trackInventory: true },
@@ -357,6 +372,16 @@ export async function POST(
         reference: receiptNo, entryDate: saleDate, createdById: actor.userId,
       } });
 
+      if (offlineOperationId) {
+        const reconciled = await tx.offlineOperation.updateMany({
+          where: { operationId: offlineOperationId, organizationId: actor.organizationId, branchId: actor.branchId, kind: "SALE_DRAFT", status: { in: ["PENDING", "CONFLICT"] } },
+          data: { status: "RECONCILED", processedAt: new Date(), conflictReason: null },
+        });
+        if (reconciled.count !== 1) throw new Error("OFFLINE_OPERATION_UNAVAILABLE");
+        await tx.auditEvent.create({
+          data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "offline.operation.reconciled", entityType: "OfflineOperation", entityId: offlineOperationId, metadata: { operationId: offlineOperationId, saleId: created.id, receiptNo } },
+        });
+      }
       await tx.auditEvent.create({
         data: {
           organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
@@ -385,6 +410,9 @@ export async function POST(
     } }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "CASHIER_SHIFT_REQUIRED") return NextResponse.json({ error: "Open your cashier shift in Front Office → Cashout before completing a sale." }, { status: 409 });
+    if (error instanceof Error && error.message === "OFFLINE_DRAFT_REQUIRES_BASIC_CASH") return NextResponse.json({ error: "Offline drafts can only be reconciled as basic cash sales without customers, promotions or loyalty adjustments." }, { status: 409 });
+    if (error instanceof Error && error.message === "OFFLINE_OPERATION_UNAVAILABLE") return NextResponse.json({ error: "This offline draft has already been reconciled, rejected or is no longer available." }, { status: 409 });
+    if (error instanceof Error && error.message === "OFFLINE_DRAFT_CONTENT_MISMATCH") return NextResponse.json({ error: "The cart must match the original draft products and quantities. Current server prices and stock will be used." }, { status: 409 });
     if (error instanceof Error && error.message === "CUSTOMER_NOT_FOUND") return NextResponse.json({ error: "Customer is not active or does not belong to this organization." }, { status: 404 });
     const promotionErrors: Record<string, string> = {
       PROMOTION_NOT_AVAILABLE: "This promotion code is invalid, inactive or outside its valid dates.",
@@ -401,10 +429,37 @@ export async function POST(
       LOYALTY_DISCOUNT_EXCEEDS_SALE: "The points discount must be less than the sale subtotal.",
     };
     if (error instanceof Error && loyaltyErrors[error.message]) return NextResponse.json({ error: loyaltyErrors[error.message] }, { status: 409 });
-    if (error instanceof Error && (error.message.includes("Insufficient") || error.message.includes("insufficient") || error.message.includes("unavailable") || error.message.includes("Lot stock changed") ||
-      error.message.includes("precision") || error.message.includes("greater than zero"))) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+    const stockConflict = error instanceof Error && (
+      error.message.includes("Insufficient") || error.message.includes("insufficient") ||
+      error.message.includes("unavailable") || error.message.includes("Lot stock changed") ||
+      error.message.includes("precision") || error.message.includes("greater than zero")
+    );
+    if (offlineOperationId && stockConflict && error instanceof Error) {
+      try {
+        const actor = await requireOrganizationBranchContext(slug, branchId);
+        if (hasPermission(actor.permissions, "sales.create")) {
+          await prisma.$transaction(async tx => {
+            const flagged = await tx.offlineOperation.updateMany({
+              where: {
+                operationId: offlineOperationId, organizationId: actor.organizationId, branchId: actor.branchId,
+                kind: "SALE_DRAFT", status: { in: ["PENDING", "CONFLICT"] },
+              },
+              data: { status: "CONFLICT", conflictReason: error.message.slice(0, 500) },
+            });
+            if (flagged.count === 1) {
+              await tx.auditEvent.create({
+                data: {
+                  organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
+                  action: "offline.operation.stock_conflict", entityType: "OfflineOperation", entityId: offlineOperationId,
+                  metadata: { operationId: offlineOperationId, reason: error.message.slice(0, 500) },
+                },
+              });
+            }
+          });
+        }
+      } catch { /* Preserve the original checkout failure if conflict auditing is unavailable. */ }
     }
+    if (stockConflict && error instanceof Error) return NextResponse.json({ error: error.message }, { status: 409 });
     return errorResponse(error, "Checkout failed. No sale was committed.");
   }
 }
