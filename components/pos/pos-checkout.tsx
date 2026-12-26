@@ -152,11 +152,10 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
     setSaving(true); setError(""); setNotice("");
     try {
       if (paymentMethod === "PAYSTACK") {
-        if (promotionCode.trim() || requestedPoints > 0) throw new Error("POS Paystack checkout currently requires promotion and loyalty discounts to be cleared.");
-        const response = await fetch(`${base}/sales/paystack`, {
+                const response = await fetch(`${base}/sales/paystack`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: customerEmail.trim() || selectedCustomer?.email || "", customerId: customerId || null, promotionCode: "", redeemPoints: 0, lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+          body: JSON.stringify({ email: customerEmail.trim() || selectedCustomer?.email || "", customerId: customerId || null, promotionCode: promotionCode.trim(), redeemPoints: requestedPoints, lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Paystack checkout could not be started.");
@@ -227,14 +226,14 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
           <div className={styles.payment}>
             <label>Customer (optional)<select value={customerId} onChange={(e) => { const nextId = e.target.value; setCustomerId(nextId); setCustomerEmail(customers.find((customer) => customer.id === nextId)?.email || ""); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>
             {selectedCustomer && <p>{selectedCustomer.pointsBalance.toLocaleString()} loyalty points available for {selectedCustomer.displayName}.</p>}
-            {paymentMethod === "PAYSTACK" && <p>POS Paystack checkout currently excludes promotion and loyalty discounts. The sale remains pending until the payment is verified.</p>}
+            {paymentMethod === "PAYSTACK" && <p>Promotions and loyalty redemptions are reserved securely while payment is pending. If payment fails, reserved loyalty points are restored. The sale completes only after provider verification.</p>}
             {paymentMethod === "PAYSTACK" && <label>Customer email for Paystack<input type="email" value={customerEmail || selectedCustomer?.email || ""} onChange={(e) => setCustomerEmail(e.target.value)} maxLength={254} placeholder="customer@example.com" autoComplete="email" required /></label>}
-            <label>Promotion code (optional)<input disabled={paymentMethod === "PAYSTACK"} value={promotionCode} onChange={(e) => setPromotionCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={40} placeholder="Enter offer code" /></label>
-            {selectedCustomer && loyaltyProgram.enabled && <label>Redeem points (minimum {loyaltyProgram.minimumRedemptionPoints})<input disabled={paymentMethod === "PAYSTACK"} type="number" min="0" max={selectedCustomer.pointsBalance} step="1" value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)} /><small>Estimated discount: KES {money(estimatedDiscount)}. Final eligibility is checked securely during checkout.</small></label>}
+            <label>Promotion code (optional)<input value={promotionCode} onChange={(e) => setPromotionCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={40} placeholder="Enter offer code" /></label>
+            {selectedCustomer && loyaltyProgram.enabled && <label>Redeem points (minimum {loyaltyProgram.minimumRedemptionPoints})<input type="number" min="0" max={selectedCustomer.pointsBalance} step="1" value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)} /><small>Estimated discount: KES {money(estimatedDiscount)}. Final eligibility is checked securely during checkout.</small></label>}
           </div>
           <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div>{promotionCode && <div><span>Promotion</span><strong>Validated at checkout</strong></div>}{estimatedDiscount > 0 && <div><span>Loyalty discount</span><strong>− KES {money(estimatedDiscount)}</strong></div>}<div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(estimatedDue)}</strong></div></div>
           <div className={styles.payment}>
-            <label>Payment method<select value={paymentMethod} onChange={(e) => { const nextMethod = e.target.value; setPaymentMethod(nextMethod); if (nextMethod === "PAYSTACK") { setPromotionCode(""); setRedeemPoints("0"); } }}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
+            <label>Payment method<select value={paymentMethod} onChange={(e) => { const nextMethod = e.target.value; setPaymentMethod(nextMethod);  }}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
             {paymentMethod !== "CASH" && paymentMethod !== "PAYSTACK" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
             <button type="button" className={styles.checkout} disabled={!cart.length || estimatedDue <= 0 || saving} onClick={checkout}>{saving ? "Processing…" : paymentMethod === "PAYSTACK" ? `Continue to Paystack · KES ${money(estimatedDue)}` : promotionCode ? "Complete sale · apply promotion" : `Complete sale · KES ${money(estimatedDue)}`}</button>
             <p>Prices are loaded from the organisation catalogue. For Paystack, the sale remains pending and stock is only committed after the verified payment webhook.</p>
