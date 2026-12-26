@@ -22,6 +22,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
       select: { enabled: true, storageMode: true, branchServerUrl: true, updatedAt: true },
     });
     return NextResponse.json({
+      scope: { organizationId: actor.organizationId, branchId: actor.branchId },
       configuration: configuration ?? { enabled: false, storageMode: "DEVICE", branchServerUrl: null, updatedAt: null },
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
