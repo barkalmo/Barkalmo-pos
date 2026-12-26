@@ -103,6 +103,46 @@ export async function darajaStkPush(configuration: DecryptedMpesaConfiguration, 
   };
 }
 
+export async function darajaStkQuery(configuration: DecryptedMpesaConfiguration, checkoutRequestId: string) {
+  const baseUrl = configuration.environment === "PRODUCTION" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
+  const basic = Buffer.from(configuration.consumerKey + ":" + configuration.consumerSecret).toString("base64");
+  const tokenResponse = await fetch(baseUrl + "/oauth/v1/generate?grant_type=client_credentials", {
+    headers: { Authorization: "Basic " + basic, Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  const tokenBody = await tokenResponse.json().catch(() => null) as { access_token?: string } | null;
+  if (!tokenResponse.ok || !tokenBody?.access_token) throw new Error("Daraja authentication failed during payment verification.");
+  const timestamp = darajaTimestamp();
+  const password = Buffer.from(configuration.businessShortCode + configuration.passkey + timestamp).toString("base64");
+  const response = await fetch(baseUrl + "/mpesa/stkpushquery/v1/query", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + tokenBody.access_token, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      BusinessShortCode: configuration.businessShortCode,
+      Password: password,
+      Timestamp: timestamp,
+      CheckoutRequestID: checkoutRequestId,
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(20000),
+  });
+  const body = await response.json().catch(() => null) as {
+    ResponseCode?: string; MerchantRequestID?: string; CheckoutRequestID?: string;
+    ResultCode?: string; ResultDesc?: string;
+  } | null;
+  if (!response.ok || body?.ResponseCode !== "0" || !body.ResultCode ||
+      body.CheckoutRequestID !== checkoutRequestId || !body.MerchantRequestID) {
+    throw new Error("Daraja could not confirm the final M-Pesa transaction status.");
+  }
+  return {
+    merchantRequestId: body.MerchantRequestID,
+    checkoutRequestId: body.CheckoutRequestID,
+    resultCode: body.ResultCode,
+    resultDescription: body.ResultDesc || "",
+  };
+}
+
 export function serializeMpesaConfiguration(configuration: {
   businessShortCode: string; transactionType: string; environment: string; enabled: boolean;
 }) {
