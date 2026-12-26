@@ -29,6 +29,175 @@ function paymentMethod(channel: string | undefined) {
   return "BANK_TRANSFER" as const;
 }
 
+async function finalizePosSalePayment(payment: {
+  id: string; organizationId: string; branchId: string; saleId: string; initiatedById: string;
+  reference: string; amount: Prisma.Decimal; currencyCode: string;
+}, method: "CARD" | "MOBILE_MONEY" | "BANK_TRANSFER") {
+  await prisma.$transaction(async tx => {
+    const currentPayment = await tx.paystackPayment.findFirst({ where: { id: payment.id, status: "PENDING" } });
+    if (!currentPayment) return;
+
+    const sale = await tx.sale.findFirst({
+      where: {
+        id: payment.saleId,
+        branchId: payment.branchId,
+        status: "DRAFT",
+        branch: { organizationId: payment.organizationId },
+      },
+      include: {
+        lines: {
+          include: { product: { select: { id: true, name: true, trackInventory: true } } },
+        },
+      },
+    });
+    if (!sale || !sale.grandTotal.equals(payment.amount)) {
+      throw new Error("POS sale is no longer eligible for Paystack reconciliation.");
+    }
+
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    for (const line of sale.lines) {
+      if (!line.product.trackInventory) continue;
+      const activeReservations = await tx.onlineStockReservation.aggregate({
+        where: {
+          organizationId: payment.organizationId,
+          branchId: payment.branchId,
+          productId: line.productId,
+          status: "ACTIVE",
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        },
+        _sum: { quantity: true },
+      });
+      const requiredBalance = line.quantity.plus(activeReservations._sum.quantity ?? new Prisma.Decimal(0));
+      const changed = await tx.inventoryBalance.updateMany({
+        where: { branchId: payment.branchId, productId: line.productId, quantity: { gte: requiredBalance } },
+        data: { quantity: { decrement: line.quantity } },
+      });
+      if (changed.count !== 1) throw new Error("Insufficient stock to complete paid POS sale for " + line.product.name + ".");
+
+      const lots = await tx.inventoryLot.findMany({
+        where: {
+          organizationId: payment.organizationId,
+          branchId: payment.branchId,
+          productId: line.productId,
+          remainingQuantity: { gt: 0 },
+          OR: [{ expiryDate: null }, { expiryDate: { gte: todayUtc } }],
+        },
+        orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }, { receivedAt: "asc" }, { id: "asc" }],
+        select: { id: true, remainingQuantity: true },
+      });
+      let outstanding = line.quantity;
+      const allocations: { lotId: string; quantity: Prisma.Decimal }[] = [];
+      for (const lot of lots) {
+        if (!outstanding.isPositive()) break;
+        const take = Prisma.Decimal.min(outstanding, lot.remainingQuantity);
+        const reserved = await tx.inventoryLot.updateMany({
+          where: { id: lot.id, remainingQuantity: { gte: take } },
+          data: { remainingQuantity: { decrement: take } },
+        });
+        if (reserved.count !== 1) throw new Error("Lot stock changed while completing paid POS sale.");
+        allocations.push({ lotId: lot.id, quantity: take });
+        outstanding = outstanding.minus(take);
+      }
+      if (outstanding.isPositive()) throw new Error("Traceable lot stock is insufficient to complete paid POS sale for " + line.product.name + ".");
+
+      const movement = await tx.inventoryMovement.create({
+        data: {
+          organizationId: payment.organizationId,
+          branchId: payment.branchId,
+          productId: line.productId,
+          actorUserId: payment.initiatedById,
+          type: "SALE",
+          quantity: line.quantity.negated(),
+          referenceType: "SALE",
+          referenceId: sale.id,
+          idempotencyKey: "SALE:" + sale.id + ":" + line.productId,
+          note: "Paystack POS receipt " + sale.receiptNo,
+        },
+        select: { id: true },
+      });
+      await tx.inventoryLotAllocation.createMany({
+        data: allocations.map(allocation => ({
+          lotId: allocation.lotId,
+          quantity: allocation.quantity,
+          saleLineId: line.id,
+          inventoryMovementId: movement.id,
+        })),
+      });
+    }
+
+    await tx.payment.create({
+      data: { saleId: sale.id, method, amount: sale.grandTotal, reference: payment.reference },
+    });
+    await tx.sale.update({ where: { id: sale.id }, data: { status: "COMPLETED" } });
+    await tx.paystackPayment.update({
+      where: { id: payment.id },
+      data: { status: "SUCCESS", resultDescription: "Paystack POS payment verified.", callbackReceivedAt: new Date() },
+    });
+
+    const [cashAccount, salesAccount] = await Promise.all([
+      tx.account.upsert({
+        where: { organizationId_code: { organizationId: payment.organizationId, code: "1000" } },
+        create: { organizationId: payment.organizationId, code: "1000", name: "Cash at bank", type: "ASSET" },
+        update: {},
+      }),
+      tx.account.upsert({
+        where: { organizationId_code: { organizationId: payment.organizationId, code: "4000" } },
+        create: { organizationId: payment.organizationId, code: "4000", name: "Sales revenue", type: "INCOME" },
+        update: {},
+      }),
+    ]);
+    const paymentDate = new Date();
+    const saleDate = new Date(paymentDate.toISOString().slice(0, 10) + "T00:00:00.000Z");
+    const journalReference = "SALE-PAYSTACK-" + sale.id;
+    await tx.journalEntry.create({
+      data: {
+        organizationId: payment.organizationId,
+        branchId: payment.branchId,
+        reference: journalReference,
+        description: "Paystack POS sale " + sale.receiptNo,
+        entryDate: saleDate,
+        createdById: payment.initiatedById,
+        lines: { create: [
+          { accountId: cashAccount.id, debit: sale.grandTotal, credit: new Prisma.Decimal(0) },
+          { accountId: salesAccount.id, debit: new Prisma.Decimal(0), credit: sale.grandTotal },
+        ] },
+      },
+    });
+    await tx.financeEntry.create({
+      data: {
+        organizationId: payment.organizationId,
+        branchId: payment.branchId,
+        type: "INCOME",
+        category: "Sales",
+        description: "Paystack POS sale " + sale.receiptNo,
+        amount: sale.grandTotal,
+        paymentMethod: method,
+        reference: payment.reference,
+        entryDate: saleDate,
+        createdById: payment.initiatedById,
+      },
+    });
+    await tx.auditEvent.create({
+      data: {
+        organizationId: payment.organizationId,
+        branchId: payment.branchId,
+        actorUserId: payment.initiatedById,
+        action: "sale.paystack_payment_verified",
+        entityType: "Sale",
+        entityId: sale.id,
+        metadata: {
+          receiptNo: sale.receiptNo,
+          reference: payment.reference,
+          amount: payment.amount.toString(),
+          currencyCode: payment.currencyCode,
+          journalReference,
+        },
+      },
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
+
 export async function POST(request: NextRequest) {
   const rawBody = Buffer.from(await request.arrayBuffer());
   let event: PaystackEvent;
@@ -88,7 +257,9 @@ export async function POST(request: NextRequest) {
     if (
       verifiedMetadata?.organizationId !== payment.organizationId ||
       verifiedMetadata?.branchId !== payment.branchId ||
-      verifiedMetadata?.orderId !== payment.onlineOrderId
+      (payment.saleId
+        ? verifiedMetadata?.saleId !== payment.saleId || verifiedMetadata?.paymentType !== "POS_SALE"
+        : verifiedMetadata?.orderId !== payment.onlineOrderId)
     ) {
       return NextResponse.json({ error: "Verified transaction metadata does not match the payment record." }, { status: 409 });
     }
@@ -104,16 +275,21 @@ export async function POST(request: NextRequest) {
           },
         });
         if (changed.count !== 1) return;
-        await tx.onlineOrder.updateMany({
-          where: {
-            id: payment.onlineOrderId,
-            organizationId: payment.organizationId,
-            branchId: payment.branchId,
-            paymentReference: reference,
-            paymentStatus: "PENDING",
-          },
-          data: { paymentStatus: "FAILED" },
-        });
+        if (payment.onlineOrderId) {
+          await tx.onlineOrder.updateMany({
+            where: {
+              id: payment.onlineOrderId,
+              organizationId: payment.organizationId,
+              branchId: payment.branchId,
+              paymentReference: reference,
+              paymentStatus: "PENDING",
+            },
+            data: { paymentStatus: "FAILED" },
+          });
+        }
+        if (payment.saleId) {
+          await tx.sale.updateMany({ where: { id: payment.saleId, branchId: payment.branchId, status: "DRAFT" }, data: { status: "VOIDED" } });
+        }
         await tx.auditEvent.create({
           data: {
             organizationId: payment.organizationId,
@@ -130,6 +306,34 @@ export async function POST(request: NextRequest) {
     }
 
     const channel = typeof verifiedMetadata?.channel === "string" ? verifiedMetadata.channel : event.data?.channel;
+    if (payment.saleId) {
+      try {
+        await finalizePosSalePayment(payment as typeof payment & { saleId: string }, paymentMethod(channel));
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "Paid POS sale requires manual reconciliation.";
+        await prisma.$transaction(async tx => {
+          const changed = await tx.paystackPayment.updateMany({
+            where: { id: payment.id, status: "PENDING" },
+            data: { status: "DUPLICATE", resultDescription: reason.slice(0, 500), callbackReceivedAt: new Date() },
+          });
+          if (changed.count) {
+            await tx.auditEvent.create({
+              data: {
+                organizationId: payment.organizationId,
+                branchId: payment.branchId,
+                actorUserId: payment.initiatedById,
+                action: "sale.paystack_payment_reconciliation_required",
+                entityType: "Sale",
+                entityId: payment.saleId,
+                metadata: { reference, reason: reason.slice(0, 300) },
+              },
+            });
+          }
+        });
+      }
+      return NextResponse.json({ received: true }, { status: 200 });
+    }
+
     await prisma.$transaction(async tx => {
       const current = await tx.paystackPayment.findFirst({ where: { id: payment.id, status: "PENDING" } });
       if (!current) return;
