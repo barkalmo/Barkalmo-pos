@@ -1,8 +1,13 @@
 import { acknowledgeOfflineOperation, readOfflinePairingToken, readPendingOfflineOperations } from "./indexeddb-store";
 import type { OfflineScope, OfflineStorageMode } from "./identity";
-import { sendOperationToLanServer } from "./lan-transport";
+import { LanServerHttpError, sendOperationToLanServer } from "./lan-transport";
 
 const BATCH_SIZE = 25;
+
+function isRetryableLanFailure(error: unknown): boolean {
+  if (error instanceof LanServerHttpError) return error.status >= 500;
+  return error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError");
+}
 const SYNC_ENDPOINT = "/api/offline/sync";
 
 export type CloudSyncResult = {
@@ -82,7 +87,7 @@ export function startCloudSyncOnReconnect(
   let running = false;
 
   const sync = async () => {
-    if (stopped || running || (options.mode === "DEVICE" && !navigator.onLine)) return;
+    if (stopped || running || !navigator.onLine) return;
     running = true;
     try {
       const token = await getPairingToken();
@@ -140,11 +145,12 @@ export function startOfflineSync(
   let stopped = false;
   let running = false;
   const sync = async () => {
-    if (stopped || running || !navigator.onLine) return;
+    if (stopped || running) return;
     running = true;
     try {
       let result: CloudSyncResult | { accepted: number; pending: number };
       if (options.mode === "DEVICE") {
+        if (!navigator.onLine) return;
         const token = await (options.getCloudPairingToken ?? (() => readOfflinePairingToken(scope)))();
         if (!token || !navigator.onLine) return;
         result = await syncPendingOperationsToCloud(scope, token);
@@ -154,12 +160,12 @@ export function startOfflineSync(
           try {
             result = await syncPendingOperationsToLanServer(scope, options.lanServerUrl, lanToken);
           } catch (lanError) {
-            if (options.mode !== "HYBRID") throw lanError;
+            if (options.mode !== "HYBRID" || !navigator.onLine || !isRetryableLanFailure(lanError)) throw lanError;
             const cloudToken = await (options.getCloudPairingToken ?? (() => readOfflinePairingToken(scope)))();
             if (!cloudToken || !navigator.onLine) throw lanError;
             result = await syncPendingOperationsToCloud(scope, cloudToken);
           }
-        } else if (options.mode === "HYBRID") {
+        } else if (options.mode === "HYBRID" && navigator.onLine) {
           const cloudToken = await options.getCloudPairingToken?.();
           if (!cloudToken || !navigator.onLine) return;
           result = await syncPendingOperationsToCloud(scope, cloudToken);
