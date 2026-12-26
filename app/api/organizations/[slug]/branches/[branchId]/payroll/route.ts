@@ -39,7 +39,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const org = await prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { currencyCode: true } });
     const profiles = await prisma.employeePayProfile.findMany({
       where: { organizationId: actor.organizationId, active: true, effectiveFrom: { lte: periodStart }, membership: { status: "ACTIVE", branches: { some: { branchId: actor.branchId } } } },
-      select: { membershipId: true, baseSalary: true, fixedAllowance: true, standardDeduction: true, currencyCode: true, payFrequency: true, payBasis: true },
+      select: { membershipId: true, baseSalary: true, fixedAllowance: true, standardDeduction: true, currencyCode: true, payFrequency: true, payBasis: true, restDayPayTreatment: true, restDayPaidHours: true },
     });
     if (!profiles.length) return NextResponse.json({ error: "No active employee pay profiles exist for this branch and period." }, { status: 409 });
     const currencyCode = org?.currencyCode ?? "KES";
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       select: { membershipId: true, startDate: true, endDate: true },
     });
     const daysInMonth = periodEnd.getUTCDate();
-    const [attendance, paidHolidays] = await Promise.all([
+    const [attendance, paidHolidays, restSchedules] = await Promise.all([
       prisma.attendanceRecord.findMany({
         where: { organizationId: actor.organizationId, branchId: actor.branchId, membershipId: { in: profiles.map(p => p.membershipId) }, workDate: { gte: periodStart, lte: periodEnd }, status: "PRESENT" },
         select: { membershipId: true, hoursWorked: true, workDate: true },
@@ -59,6 +59,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       prisma.publicHoliday.findMany({
         where: { organizationId: actor.organizationId, branchId: actor.branchId, paid: true, holidayDate: { gte: periodStart, lte: periodEnd } },
         select: { holidayDate: true, appliesToAll: true, membershipIds: true, paidHours: true },
+      }),
+      prisma.restDaySchedule.findMany({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, membershipId: { in: profiles.map(p => p.membershipId) }, effectiveFrom: { lte: periodEnd }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: periodStart } }] },
+        select: { membershipId: true, weekdays: true, effectiveFrom: true, effectiveTo: true },
       }),
     ]);
     const attendanceByMembership = new Map<string, { days: Set<number>; hours: Prisma.Decimal }>();
@@ -91,8 +95,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const paidHolidayHours = p.payBasis === "HOURLY"
         ? [...holidayHoursByDate.values()].reduce((sum, value) => sum.plus(value), new Prisma.Decimal(0))
         : new Prisma.Decimal(0);
-      const attendanceDays = new Prisma.Decimal(recorded.days.size + paidHolidayDays);
-      const attendanceHours = recorded.hours.plus(paidHolidayHours);
+      // Resolve rest days using the effective employee schedule for each date in the payroll period.
+      const employeeSchedules = restSchedules.filter(s => s.membershipId === p.membershipId);
+      const restDayDates = new Set<number>();
+      for (let cursor = periodStart.getTime(); cursor <= periodEnd.getTime(); cursor += 86400000) {
+        const date = new Date(cursor);
+        const scheduled = employeeSchedules.some(s =>
+          s.effectiveFrom.getTime() <= cursor &&
+          (s.effectiveTo === null || s.effectiveTo.getTime() >= cursor) &&
+          s.weekdays.includes(date.getUTCDay())
+        );
+        const isHoliday = employeeHolidays.some(h => h.holidayDate.getTime() === cursor);
+        if (scheduled && !recorded.days.has(cursor) && !isHoliday) restDayDates.add(cursor);
+      }
+      const restDayDays = p.restDayPayTreatment === "PAID" ? new Prisma.Decimal(restDayDates.size) : new Prisma.Decimal(0);
+      const restDayHours = p.restDayPayTreatment === "PAID" && p.payBasis === "HOURLY"
+        ? p.restDayPaidHours.mul(restDayDates.size)
+        : new Prisma.Decimal(0);
+      const attendanceDays = new Prisma.Decimal(recorded.days.size + paidHolidayDays).plus(p.payBasis === "DAILY" ? restDayDays : 0);
+      const attendanceHours = recorded.hours.plus(paidHolidayHours).plus(restDayHours);
       const grossPay = p.payBasis === "FIXED_MONTHLY"
         ? p.baseSalary.plus(p.fixedAllowance)
         : p.payBasis === "DAILY"
@@ -102,7 +123,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const calculatedUnpaidDeduction = p.payBasis === "FIXED_MONTHLY" ? p.baseSalary.mul(unpaidLeaveDays).div(daysInMonth).toDecimalPlaces(2) : new Prisma.Decimal(0);
       const unpaidLeaveDeduction = calculatedUnpaidDeduction.greaterThan(availableAfterStandard) ? availableAfterStandard : calculatedUnpaidDeduction;
       const deductions = p.standardDeduction.plus(unpaidLeaveDeduction);
-      return { organizationId: actor.organizationId, membershipId: p.membershipId, baseSalary: p.baseSalary, allowance: p.fixedAllowance, deductions: p.standardDeduction, unpaidLeaveDays, unpaidLeaveDeduction, attendanceDays, attendanceHours, payBasis: p.payBasis, grossPay, netPay: grossPay.minus(deductions) };
+      return { organizationId: actor.organizationId, membershipId: p.membershipId, baseSalary: p.baseSalary, allowance: p.fixedAllowance, deductions: p.standardDeduction, unpaidLeaveDays, unpaidLeaveDeduction, attendanceDays, attendanceHours, payBasis: p.payBasis, restDayPayTreatment: p.restDayPayTreatment, restDayDays, restDayHours, grossPay, netPay: grossPay.minus(deductions) };
     });
     const totalGross = lines.reduce((sum,line)=>sum.plus(line.grossPay),new Prisma.Decimal(0));
     const totalDeductions = lines.reduce((sum,line)=>sum.plus(line.deductions).plus(line.unpaidLeaveDeduction),new Prisma.Decimal(0));
