@@ -1,10 +1,11 @@
 import { offlineNamespace, type OfflineOperation, type OfflineScope } from "./identity";
 
 const DB_NAME = "barkalmo-pos-offline";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const QUEUE = "queue";
 const KEYS = "device-keys";
 const SECRETS = "device-secrets";
+const SNAPSHOTS = "snapshots";
 
 type StoredOperation = {
   id: string;
@@ -25,6 +26,7 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(QUEUE)) db.createObjectStore(QUEUE, { keyPath: "id" });
       if (!db.objectStoreNames.contains(KEYS)) db.createObjectStore(KEYS, { keyPath: "namespace" });
       if (!db.objectStoreNames.contains(SECRETS)) db.createObjectStore(SECRETS, { keyPath: "namespace" });
+      if (!db.objectStoreNames.contains(SNAPSHOTS)) db.createObjectStore(SNAPSHOTS, { keyPath: "key" });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Unable to open offline storage."));
@@ -177,4 +179,42 @@ export async function clearOfflinePairingToken(scope: OfflineScope): Promise<voi
   } finally {
     db.close();
   }
+}
+
+/** Cache a small, non-authoritative branch snapshot encrypted for offline display. */
+export async function saveOfflineSnapshot<T>(scope: OfflineScope, name: string, value: T): Promise<void> {
+  const namespace = offlineNamespace(scope);
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new Error("Invalid offline snapshot name.");
+  const db = await openDatabase();
+  try {
+    const key = await deviceKey(db, namespace);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(value)),
+    );
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(SNAPSHOTS, "readwrite");
+      tx.objectStore(SNAPSHOTS).put({ key: namespace + ":" + name, namespace, iv: iv.buffer, ciphertext });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("Unable to save offline snapshot."));
+    });
+  } finally { db.close(); }
+}
+
+export async function readOfflineSnapshot<T>(scope: OfflineScope, name: string): Promise<T | null> {
+  const namespace = offlineNamespace(scope);
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new Error("Invalid offline snapshot name.");
+  const db = await openDatabase();
+  try {
+    const stored = await new Promise<{ iv: ArrayBuffer; ciphertext: ArrayBuffer } | undefined>((resolve, reject) => {
+      const request = db.transaction(SNAPSHOTS, "readonly").objectStore(SNAPSHOTS).get(namespace + ":" + name);
+      request.onsuccess = () => resolve(request.result as { iv: ArrayBuffer; ciphertext: ArrayBuffer } | undefined);
+      request.onerror = () => reject(request.error);
+    });
+    if (!stored) return null;
+    const key = await deviceKey(db, namespace);
+    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, key, stored.ciphertext);
+    return JSON.parse(new TextDecoder().decode(plaintext)) as T;
+  } finally { db.close(); }
 }
