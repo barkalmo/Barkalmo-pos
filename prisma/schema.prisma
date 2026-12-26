@@ -1670,3 +1670,13 @@ model AttendanceRecord {
   @@index([organizationId, membershipId, workDate])
 }
 
+
+
+model PlatformPaymentProvider {
+  provider    String   @id @db.VarChar(20)
+  enabled     Boolean  @default(true)
+  updatedById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([enabled])
+}
