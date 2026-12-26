@@ -1730,4 +1730,5 @@ model PaystackPayment {
   updatedAt      DateTime @updatedAt
   @@index([organizationId, branchId, status, createdAt])
   @@index([onlineOrderId, createdAt])
+  @@index([saleId, createdAt])
 }
