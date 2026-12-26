@@ -31,27 +31,6 @@ export async function POST(request: NextRequest) {
     if (!payment || payment.status !== "PENDING") return accepted();
     if (typeof callback?.MerchantRequestID !== "string" || callback.MerchantRequestID !== payment.merchantRequestId) return accepted();
 
-    const resultDescription = typeof callback.ResultDesc === "string" ? callback.ResultDesc.slice(0, 500) : "";
-    if (callback.ResultCode !== 0) {
-      await prisma.$transaction(async tx => {
-        const changed = await tx.mpesaPayment.updateMany({
-          where: { id: payment.id, status: "PENDING" },
-          data: { status: "FAILED", resultCode: callback.ResultCode, resultDescription, callbackReceivedAt: new Date() },
-        });
-        if (changed.count !== 1) return;
-        await tx.onlineOrder.updateMany({
-          where: { id: payment.onlineOrderId, organizationId: payment.organizationId, branchId: payment.branchId, paymentStatus: "PENDING" },
-          data: { paymentStatus: "FAILED" },
-        });
-        await tx.auditEvent.create({ data: {
-          organizationId: payment.organizationId, branchId: payment.branchId, actorUserId: payment.initiatedById,
-          action: "online_order.mpesa_payment_failed", entityType: "MpesaPayment", entityId: payment.id,
-          metadata: { checkoutRequestId, resultCode: callback.ResultCode, resultDescription },
-        } });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      return accepted();
-    }
-
     const savedConfig = await prisma.mpesaConfiguration.findUnique({ where: { organizationId: payment.organizationId } });
     if (!savedConfig?.enabled) throw new Error("M-Pesa configuration is unavailable for callback verification.");
     const verified = await darajaStkQuery({
@@ -62,20 +41,35 @@ export async function POST(request: NextRequest) {
       consumerSecret: decryptMpesaSecret(savedConfig.consumerSecretCiphertext),
       passkey: decryptMpesaSecret(savedConfig.passkeyCiphertext),
     }, checkoutRequestId);
-    if (verified.merchantRequestId !== payment.merchantRequestId || verified.resultCode !== "0") {
-      await prisma.mpesaPayment.updateMany({
-        where: { id: payment.id, status: "PENDING" },
-        data: {
-          status: verified.resultCode === "4999" ? "PENDING" : "FAILED",
-          resultCode: Number(verified.resultCode),
-          resultDescription: verified.resultDescription.slice(0, 500),
-          callbackReceivedAt: new Date(),
-        },
-      });
-      return verified.resultCode === "4999"
-        ? NextResponse.json({ ResultCode: 1, ResultDesc: "Payment is still processing." }, { status: 503 })
-        : accepted();
+    if (verified.merchantRequestId !== payment.merchantRequestId) return accepted();
+
+    if (verified.resultCode === "4999") {
+      return NextResponse.json({ ResultCode: 1, ResultDesc: "Payment is still processing." }, { status: 503 });
     }
+    if (verified.resultCode !== "0") {
+      const resultDescription = verified.resultDescription.slice(0, 500);
+      await prisma.$transaction(async tx => {
+        const changed = await tx.mpesaPayment.updateMany({
+          where: { id: payment.id, status: "PENDING" },
+          data: { status: "FAILED", resultCode: Number(verified.resultCode), resultDescription, callbackReceivedAt: new Date() },
+        });
+        if (changed.count !== 1) return;
+        await tx.onlineOrder.updateMany({
+          where: { id: payment.onlineOrderId, organizationId: payment.organizationId, branchId: payment.branchId, paymentStatus: "PENDING" },
+          data: { paymentStatus: "FAILED" },
+        });
+        await tx.auditEvent.create({ data: {
+          organizationId: payment.organizationId, branchId: payment.branchId, actorUserId: payment.initiatedById,
+          action: "online_order.mpesa_payment_failed", entityType: "MpesaPayment", entityId: payment.id,
+          metadata: { checkoutRequestId, resultCode: Number(verified.resultCode), resultDescription },
+        } });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      return accepted();
+    }
+    if (callback.ResultCode !== 0) {
+      return NextResponse.json({ ResultCode: 1, ResultDesc: "Daraja confirms payment success; awaiting its success callback details." }, { status: 503 });
+    }
+    const resultDescription = verified.resultDescription.slice(0, 500);
 
     const metadata = callback.CallbackMetadata?.Item ?? [];
     const values = new Map(metadata.filter(item => typeof item.Name === "string").map(item => [item.Name as string, item.Value]));
