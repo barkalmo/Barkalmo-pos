@@ -51,7 +51,7 @@ async function readJsonBody(request) {
 }
 
 /** Durable branch inbox. It acknowledges only after an encrypted journal record is fsynced. */
-export async function createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin, tls }) {
+export async function createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin, tls, enableCloudSync = false, cloudSyncIntervalMs = 30000 }) {
   if (typeof branchScope !== "string" || !/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/.test(branchScope)) {
     throw new Error("A valid organisation:branch scope is required.");
   }
@@ -75,7 +75,9 @@ export async function createBranchServer({ branchScope, deviceTokens, dataDir, d
   const directory = resolve(dataDir);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const journalPath = join(directory, "operations.jsonl");
+  const cloudAckPath = join(directory, "cloud-acks.jsonl");
   const records = new Map();
+  const cloudAcknowledged = new Set();
   try {
     const existing = await readFile(journalPath, "utf8");
     for (const line of existing.split("\n")) {
@@ -98,7 +100,80 @@ export async function createBranchServer({ branchScope, deviceTokens, dataDir, d
     if (error?.code !== "ENOENT") throw error;
   }
 
+  try {
+    const acknowledgements = await readFile(cloudAckPath, "utf8");
+    for (const line of acknowledgements.split("\\n")) {
+      if (!line) continue;
+      const item = JSON.parse(line);
+      if (typeof item.operationId !== "string" || !records.has(item.operationId)) {
+        throw new Error("Cloud acknowledgement journal contains an unknown operation.");
+      }
+      cloudAcknowledged.add(item.operationId);
+    }
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+
   let appendChain = Promise.resolve();
+  let cloudAckChain = Promise.resolve();
+  let cloudSyncInFlight = null;
+  const cloudSyncUrl = new URL("/api/offline/sync", allowedOrigin);
+
+  async function syncCloudOnce(fetcher = fetch) {
+    if (cloudSyncInFlight) return cloudSyncInFlight;
+    cloudSyncInFlight = (async () => {
+      let acknowledgedCount = 0;
+      const pendingByDevice = new Map();
+      for (const record of records.values()) {
+        if (cloudAcknowledged.has(record.id)) continue;
+        const operation = decryptOperation(record, key);
+        const deviceId = operation.namespace.slice(branchScope.length + 1);
+        if (!deviceTokens[deviceId]) continue;
+        if (!pendingByDevice.has(deviceId)) pendingByDevice.set(deviceId, []);
+        pendingByDevice.get(deviceId).push(operation);
+      }
+      for (const [deviceId, operations] of pendingByDevice) {
+        const token = deviceTokens[deviceId];
+        for (let offset = 0; offset < operations.length; offset += 25) {
+          const batch = operations.slice(offset, offset + 25);
+          let response;
+          try {
+            response = await fetcher(cloudSyncUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+              body: JSON.stringify({ operations: batch }),
+              signal: AbortSignal.timeout(10000),
+            });
+          } catch {
+            continue;
+          }
+          if (!response.ok && response.status !== 207) continue;
+          let result;
+          try { result = await response.json(); } catch { continue; }
+          if (!Array.isArray(result?.accepted)) continue;
+          const acceptedIds = new Set(result.accepted.filter(id => typeof id === "string"));
+          for (const operation of batch) {
+            if (!acceptedIds.has(operation.id) || cloudAcknowledged.has(operation.id)) continue;
+            const durableAck = cloudAckChain.then(async () => {
+              if (cloudAcknowledged.has(operation.id)) return;
+              const file = await open(cloudAckPath, "a", 0o600);
+              try {
+                await file.writeFile(JSON.stringify({ operationId: operation.id, acknowledgedAt: new Date().toISOString() }) + "\\n", "utf8");
+                await file.sync();
+              } finally { await file.close(); }
+              cloudAcknowledged.add(operation.id);
+            });
+            cloudAckChain = durableAck.catch(() => {});
+            await durableAck;
+            acknowledgedCount += 1;
+          }
+        }
+      }
+      return { acknowledged: acknowledgedCount, pending: records.size - cloudAcknowledged.size };
+    })().finally(() => { cloudSyncInFlight = null; });
+    return cloudSyncInFlight;
+  }
+
   const serverOptions = tls ? { key: tls.key, cert: tls.cert } : {};
   const createServer = tls ? createHttpsServer : createHttpServer;
   const server = createServer(serverOptions, async (request, response) => {
@@ -196,11 +271,19 @@ export async function createBranchServer({ branchScope, deviceTokens, dataDir, d
     }
   });
 
+  const syncInterval = enableCloudSync ? setInterval(() => { void syncCloudOnce(); }, cloudSyncIntervalMs) : null;
+  syncInterval?.unref?.();
+  if (enableCloudSync) void syncCloudOnce();
+
   return {
     server,
     journalPath,
-    close: () => new Promise((resolveClose, reject) =>
-      server.close(error => error ? reject(error) : resolveClose())),
+    cloudAckPath,
+    syncCloudOnce,
+    close: () => new Promise((resolveClose, reject) => {
+      if (syncInterval) clearInterval(syncInterval);
+      server.close(error => error ? reject(error) : resolveClose());
+    }),
   };
 }
 
@@ -224,6 +307,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const instance = await createBranchServer({
     branchScope, deviceTokens, dataDir, dataKey, allowedOrigin,
     tls: { cert, key: privateKey },
+    enableCloudSync: true,
   });
   instance.server.listen(port, host, () => {
     process.stdout.write("Barkalmo branch inbox listening securely on " + host + ":" + port + "\n");
