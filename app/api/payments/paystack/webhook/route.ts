@@ -108,10 +108,11 @@ export async function POST(request: NextRequest) {
           },
         });
         if (changed.count !== 1) return;
-        if (payment.onlineOrderId) {
+        const failedOnlineOrderId = payment.onlineOrderId;
+        if (failedOnlineOrderId) {
           await tx.onlineOrder.updateMany({
             where: {
-              id: onlineOrderId,
+              id: failedOnlineOrderId,
               organizationId: payment.organizationId,
               branchId: payment.branchId,
               paymentReference: reference,
@@ -187,7 +188,7 @@ export async function POST(request: NextRequest) {
 
       const order = await tx.onlineOrder.findFirst({
         where: {
-          id: payment.onlineOrderId,
+          id: onlineOrderId,
           organizationId: payment.organizationId,
           branchId: payment.branchId,
           status: { not: "CANCELLED" },
