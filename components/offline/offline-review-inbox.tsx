@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 type OfflineOperation = {
   operationId: string;
@@ -12,7 +13,7 @@ type OfflineOperation = {
   receivedAt: string;
 };
 
-export function OfflineReviewInbox({ base }: { base: string }) {
+export function OfflineReviewInbox({ base, checkoutUrl }: { base: string; checkoutUrl: string }) {
   const [operations, setOperations] = useState<OfflineOperation[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -83,6 +84,7 @@ export function OfflineReviewInbox({ base }: { base: string }) {
               </div>
               <p style={{ fontSize: 12, overflowWrap: "anywhere" }}>Operation: {operation.operationId} · Device: {operation.deviceId}</p>
               {operation.conflictReason && <p role="note">Existing review note: {operation.conflictReason}</p>}
+              {operation.kind === "SALE_DRAFT" && <p><Link href={`${checkoutUrl}?offlineOperationId=${encodeURIComponent(operation.operationId)}`}>Load cash draft into online checkout for validation</Link></p>}
               <details>
                 <summary>View submitted operation data</summary>
                 <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 260, overflow: "auto" }}>{JSON.stringify(operation.payload, null, 2)}</pre>
