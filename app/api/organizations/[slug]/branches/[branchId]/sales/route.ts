@@ -5,6 +5,7 @@ import { PaymentMethod, Prisma, PromotionDiscountType, SaleStatus } from "@/gene
 import { OrganizationContextError, requireOrganizationBranchContext } from "@/lib/auth/organization-context";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
+import { matchesOfflineCashDraft } from "@/lib/offline/reconcile";
 
 export const runtime = "nodejs";
 const METHODS = new Set(Object.values(PaymentMethod));
@@ -174,16 +175,9 @@ export async function POST(
           select: { payload: true },
         });
         if (!operation) throw new Error("OFFLINE_OPERATION_UNAVAILABLE");
-        const draft = operation.payload as Record<string, unknown>;
-        if (draft.paymentMethod !== "CASH" || !Array.isArray(draft.lines) || draft.lines.length !== quantities.size) throw new Error("OFFLINE_DRAFT_CONTENT_MISMATCH");
-        const draftQuantities = new Map<string, string>();
-        for (const item of draft.lines) {
-          if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("OFFLINE_DRAFT_CONTENT_MISMATCH");
-          const line = item as Record<string, unknown>;
-          if (typeof line.productId !== "string" || typeof line.quantity !== "string" || !/^\d{1,12}(?:\.\d{1,3})?$/.test(line.quantity) || draftQuantities.has(line.productId)) throw new Error("OFFLINE_DRAFT_CONTENT_MISMATCH");
-          draftQuantities.set(line.productId, line.quantity);
+        if (!matchesOfflineCashDraft(operation.payload, new Map([...quantities.entries()].map(([productId, quantity]) => [productId, quantity.toString()])))) {
+          throw new Error("OFFLINE_DRAFT_CONTENT_MISMATCH");
         }
-        if (draftQuantities.size !== quantities.size || [...quantities.entries()].some(([productId, quantity]) => !draftQuantities.has(productId) || !new Prisma.Decimal(draftQuantities.get(productId)!).equals(quantity))) throw new Error("OFFLINE_DRAFT_CONTENT_MISMATCH");
       }
       const products = await tx.product.findMany({
         where: { organizationId: actor.organizationId, id: { in: [...quantities.keys()] }, status: "ACTIVE" },
