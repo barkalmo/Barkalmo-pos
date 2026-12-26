@@ -104,7 +104,7 @@ export function verifyPaystackWebhookSignature(input: {
     const signatures = fields
       .filter(value => value.startsWith("v1="))
       .map(value => value.slice(3).split(":").at(-1) || "");
-    if (signatures.some(signature => safeHexEqual(expected, signature))) return true;
+    return signatures.some(signature => safeHexEqual(expected, signature));
   }
 
   if (legacySignature) {
