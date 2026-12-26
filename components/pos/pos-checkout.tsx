@@ -74,7 +74,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
       ]);
       if (salesResponse?.ok) setHistory(salesData.sales || []);
       if (customerResponse?.ok) setCustomers(customerData.customers || []);
-      if (programResponse?.ok) setLoyaltyProgram(programData.program);
+      if (programResponse?.ok && programData.program) setLoyaltyProgram(programData.program);
       if (reconciliationResponse?.ok) setReconciliationItems(reconciliationData.payments || []);
     } catch (caught) {
       if (offlineScope) {
