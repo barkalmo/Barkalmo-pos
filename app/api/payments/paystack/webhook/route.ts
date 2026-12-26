@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
         if (payment.onlineOrderId) {
           await tx.onlineOrder.updateMany({
             where: {
-              id: payment.onlineOrderId,
+              id: onlineOrderId,
               organizationId: payment.organizationId,
               branchId: payment.branchId,
               paymentReference: reference,
@@ -178,7 +178,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true }, { status: 200 });
     }
 
-    if (!payment.onlineOrderId) return NextResponse.json({ error: "Payment record has no eligible order reference." }, { status: 409 });
+    const onlineOrderId = payment.onlineOrderId;
+    if (!onlineOrderId) return NextResponse.json({ error: "Payment record has no eligible order reference." }, { status: 409 });
 
     await prisma.$transaction(async tx => {
       const current = await tx.paystackPayment.findFirst({ where: { id: payment.id, status: "PENDING" } });
