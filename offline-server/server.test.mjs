@@ -6,24 +6,42 @@ import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { createBranchServer } from "./server.mjs";
 
-const namespace = "org_demo:branch_main:pos_01";
-const token = "test-only-branch-token-that-is-long-enough-123";
+const branchScope = "org_demo:branch_main";
+const deviceTokens = {
+  pos_01: "test-only-branch-token-for-pos-01-long-enough",
+  pos_02: "test-only-branch-token-for-pos-02-long-enough",
+};
 const dataKey = randomBytes(32);
 const allowedOrigin = "https://barkalmo-cloud-pos.onrender.com";
-const operation = (id = "operation_000001") => ({ id, namespace, kind: "SALE_DRAFT", createdAt: new Date().toISOString(), payload: { lines: [{ productId: "p1", quantity: 1 }], total: 10 } });
+const operation = (id = "operation_000001", deviceId = "pos_01") => ({
+  id, namespace: `${branchScope}:${deviceId}`, kind: "SALE_DRAFT", createdAt: new Date().toISOString(),
+  payload: { lines: [{ productId: "p1", quantity: 1 }], total: 10 },
+});
 
 async function withServer(run) {
   const dataDir = await mkdtemp(join(tmpdir(), "barkalmo-lan-"));
-  const instance = await createBranchServer({ token, namespace, dataDir, dataKey, allowedOrigin });
+  const instance = await createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin });
   await new Promise(resolve => instance.server.listen(0, "127.0.0.1", resolve));
   const address = instance.server.address();
   try { await run(`http://127.0.0.1:${address.port}`, dataDir); }
   finally { await instance.close(); await rm(dataDir, { recursive: true, force: true }); }
 }
-const send = (base, body, auth = token) => fetch(base + "/v1/sync", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth}`, "Idempotency-Key": body.id }, body: JSON.stringify(body) });
+const send = (base, body, auth = deviceTokens.pos_01) => fetch(base + "/v1/sync", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth}`, "Idempotency-Key": body.id },
+  body: JSON.stringify(body),
+});
 
-test("branch inbox requires bearer pairing token", async () => {
-  await withServer(async base => { assert.equal((await send(base, operation(), "wrong-token")).status, 401); });
+test("branch inbox requires a valid device-specific pairing token", async () => {
+  await withServer(async base => {
+    assert.equal((await send(base, operation(), "wrong-token")).status, 401);
+  });
+});
+test("branch inbox accepts multiple paired devices in the same branch", async () => {
+  await withServer(async base => {
+    assert.equal((await send(base, operation("operation_pos01_001", "pos_01"), deviceTokens.pos_01)).status, 200);
+    assert.equal((await send(base, operation("operation_pos02_001", "pos_02"), deviceTokens.pos_02)).status, 200);
+  });
 });
 test("branch inbox durably accepts matching operations and safely retries duplicates", async () => {
   await withServer(async (base, dataDir) => {
@@ -36,7 +54,7 @@ test("branch inbox durably accepts matching operations and safely retries duplic
 });
 test("branch inbox rejects cross-branch operations and conflicting retries", async () => {
   await withServer(async base => {
-    assert.equal((await send(base, { ...operation(), namespace: "other:branch:device" })).status, 422);
+    assert.equal((await send(base, { ...operation(), namespace: "other:branch:pos_01" })).status, 422);
     await send(base, operation());
     assert.equal((await send(base, { ...operation(), payload: { different: true } })).status, 409);
   });
@@ -56,7 +74,7 @@ test("branch inbox restricts browser origins", async () => {
   });
 });
 test("branch inbox refuses unsafe configuration", async () => {
-  await assert.rejects(createBranchServer({ token: "short", namespace, dataDir: tmpdir(), dataKey, allowedOrigin }));
-  await assert.rejects(createBranchServer({ token, namespace: "org:branch", dataDir: tmpdir(), dataKey, allowedOrigin }));
-  await assert.rejects(createBranchServer({ token, namespace, dataDir: tmpdir(), dataKey: Buffer.alloc(4), allowedOrigin }));
+  await assert.rejects(createBranchServer({ branchScope, deviceTokens: {}, dataDir: tmpdir(), dataKey, allowedOrigin }));
+  await assert.rejects(createBranchServer({ branchScope: "org:branch:device", deviceTokens, dataDir: tmpdir(), dataKey, allowedOrigin }));
+  await assert.rejects(createBranchServer({ branchScope, deviceTokens, dataDir: tmpdir(), dataKey: Buffer.alloc(4), allowedOrigin }));
 });
