@@ -1,4 +1,4 @@
-import { acknowledgeOfflineOperation, readPendingOfflineOperations } from "./indexeddb-store";
+import { acknowledgeOfflineOperation, readOfflinePairingToken, readPendingOfflineOperations } from "./indexeddb-store";
 import type { OfflineScope, OfflineStorageMode } from "./identity";
 import { sendOperationToLanServer } from "./lan-transport";
 
@@ -145,17 +145,17 @@ export function startOfflineSync(
     try {
       let result: CloudSyncResult | { accepted: number; pending: number };
       if (options.mode === "DEVICE") {
-        const token = await options.getCloudPairingToken?.();
+        const token = await (options.getCloudPairingToken ?? (() => readOfflinePairingToken(scope)))();
         if (!token) return;
         result = await syncPendingOperationsToCloud(scope, token);
       } else {
-        const lanToken = await options.getLanPairingToken?.();
+        const lanToken = await (options.getLanPairingToken ?? (() => readOfflinePairingToken(scope)))();
         if (options.lanServerUrl && lanToken) {
           try {
             result = await syncPendingOperationsToLanServer(scope, options.lanServerUrl, lanToken);
           } catch (lanError) {
             if (options.mode !== "HYBRID") throw lanError;
-            const cloudToken = await options.getCloudPairingToken?.();
+            const cloudToken = await (options.getCloudPairingToken ?? (() => readOfflinePairingToken(scope)))();
             if (!cloudToken) throw lanError;
             result = await syncPendingOperationsToCloud(scope, cloudToken);
           }
