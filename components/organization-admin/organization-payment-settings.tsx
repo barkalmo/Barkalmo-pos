@@ -63,6 +63,18 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
     finally { setSaving(""); }
   }
 
+  async function testConnection(provider: "MPESA" | "PAYSTACK") {
+    setSaving("TEST_" + provider); setError(""); setNotice("");
+    try {
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Provider connection test failed.");
+      setNotice(data.message || (provider === "MPESA" ? "Daraja" : "Paystack") + " connection succeeded. No payment was initiated.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Provider connection test failed.");
+    } finally { setSaving(""); }
+  }
+
   if (loading) return <p className="org-admin-empty">Loading payment providers…</p>;
   return <div className="org-admin-settings">
     {error ? <p className="org-admin-feedback org-admin-feedback-error" role="alert">{error}</p> : null}
@@ -79,6 +91,7 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
       <label>STK passkey<input type="password" autoComplete="new-password" value={mpesa.passkey} onChange={e => setMpesa(v => ({ ...v, passkey: e.target.value }))} placeholder={providers.mpesa ? "Leave blank to retain saved passkey" : "Daraja passkey"} /></label>
       <label><input type="checkbox" checked={mpesaEnabled} onChange={e => setMpesaEnabled(e.target.checked)} disabled={(!platformAvailability.mpesa && !mpesaEnabled) || (!providers.mpesa && !mpesa.consumerKey.trim())} /> Enable M-Pesa for this organisation</label>
       <button type="button" disabled={Boolean(saving)} onClick={() => void save("MPESA")}>{saving === "MPESA" ? "Saving…" : "Save M-Pesa settings"}</button>
+      <button type="button" disabled={Boolean(saving) || !providers.mpesa?.credentialsConfigured} onClick={() => void testConnection("MPESA")}>{saving === "TEST_MPESA" ? "Testing…" : "Test Daraja connection"}</button>
     </div>
     <div className="org-admin-setting-field">
       <h3>Paystack</h3>
@@ -88,7 +101,8 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
       <label>Secret key<input type="password" autoComplete="new-password" value={paystack.secretKey} onChange={e => setPaystack(v => ({ ...v, secretKey: e.target.value }))} placeholder={providers.paystack ? "Leave blank to retain saved secret" : "Paystack secret key"} /></label>\n      <label>Webhook signing secret<input type="password" autoComplete="new-password" value={paystack.webhookSecret} onChange={e => setPaystack(v => ({ ...v, webhookSecret: e.target.value }))} placeholder="Optional whsec_… signing secret" /></label>
       <label><input type="checkbox" checked={paystackEnabled} onChange={e => setPaystackEnabled(e.target.checked)} disabled={(!platformAvailability.paystack && !paystackEnabled) || (!providers.paystack && !paystack.secretKey.trim())} /> Enable Paystack for this organisation</label>
       <button type="button" disabled={Boolean(saving)} onClick={() => void save("PAYSTACK")}>{saving === "PAYSTACK" ? "Saving…" : "Save Paystack settings"}</button>
+      <button type="button" disabled={Boolean(saving) || !providers.paystack?.credentialsConfigured} onClick={() => void testConnection("PAYSTACK")}>{saving === "TEST_PAYSTACK" ? "Testing…" : "Test Paystack connection"}</button>
     </div>
-    <p className="org-admin-note">Saving credentials does not by itself activate live payments. Provider checkout, signed webhook verification and reconciliation must be completed and tested before accepting real transactions.</p>
+    <p className="org-admin-note">Connection tests authenticate the saved merchant credentials without initiating a charge. Live payments still require the organisation to configure its merchant credentials and register the correct provider webhook or callback URL.</p>
   </div>;
 }
