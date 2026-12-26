@@ -111,22 +111,22 @@ export async function createBranchServer({ token, namespace, dataDir, dataKey, a
         return;
       }
       const operationDigest = digest(operation);
-      const existing = records.get(operation.id);
-      if (existing && existing.digest !== operationDigest) {
-        response.writeHead(409, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Idempotency key was already used for different content." }));
-        return;
-      }
-      if (!existing) {
-        const record = { id: operation.id, namespace, kind: operation.kind, createdAt: operation.createdAt, digest: operationDigest, ...encryptOperation(operation, key) };
-        const line = JSON.stringify(record) + "\n";
-        appendChain = appendChain.then(async () => {
+      const durableWrite = appendChain.then(async () => {
+        const existing = records.get(operation.id);
+        if (existing && existing.digest !== operationDigest) {
+          throw Object.assign(new Error("Idempotency key was already used for different content."), { statusCode: 409 });
+        }
+        if (!existing) {
+          const record = { id: operation.id, namespace, kind: operation.kind, createdAt: operation.createdAt, digest: operationDigest, ...encryptOperation(operation, key) };
+          const line = JSON.stringify(record) + "\\n";
           const file = await open(journalPath, "a", 0o600);
           try { await file.writeFile(line, "utf8"); await file.sync(); }
           finally { await file.close(); }
           records.set(operation.id, record);
-        });
-        await appendChain;
-      }
+        }
+      });
+      appendChain = durableWrite.catch(() => {});
+      await durableWrite;
       response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ operationId: operation.id, accepted: true }));
     } catch (error) {
       response.writeHead(error?.statusCode ?? 500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: error?.statusCode ? error.message : "Unable to durably store operation." }));
