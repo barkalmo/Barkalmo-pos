@@ -3,6 +3,7 @@ CREATE TABLE "PaystackConfiguration" (
   "organizationId" TEXT NOT NULL,
   "publicKey" VARCHAR(300) NOT NULL,
   "secretKeyCiphertext" TEXT NOT NULL,
+  "webhookSecretCiphertext" TEXT,
   "environment" VARCHAR(12) NOT NULL DEFAULT 'TEST',
   "enabled" BOOLEAN NOT NULL DEFAULT false,
   "updatedById" TEXT NOT NULL,
