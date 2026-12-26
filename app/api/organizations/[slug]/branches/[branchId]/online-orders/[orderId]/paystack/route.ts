@@ -72,17 +72,30 @@ export async function POST(
     }
 
     const reference = "BK" + randomUUID().replace(/-/g, "");
-    const reserved = await prisma.onlineOrder.updateMany({
-      where: {
-        id: order.id,
+    const payment = await prisma.$transaction(async tx => {
+      const reserved = await tx.onlineOrder.updateMany({
+        where: {
+          id: order.id,
+          organizationId: actor.organizationId,
+          branchId: actor.branchId,
+          status: { not: "CANCELLED" },
+          paymentStatus: { in: ["PENDING", "FAILED"] },
+        },
+        data: { paymentReference: reference },
+      });
+      if (reserved.count !== 1) return null;
+      return tx.paystackPayment.create({ data: {
         organizationId: actor.organizationId,
         branchId: actor.branchId,
-        status: { not: "CANCELLED" },
-        paymentStatus: { in: ["PENDING", "FAILED"] },
-      },
-      data: { paymentReference: reference },
-    });
-    if (reserved.count !== 1) {
+        onlineOrderId: order.id,
+        initiatedById: actor.userId,
+        reference,
+        amount: order.total,
+        currencyCode: order.organization.currencyCode,
+        status: "PENDING",
+      } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (!payment) {
       return NextResponse.json({ error: "The order payment is no longer available. Refresh the order." }, { status: 409 });
     }
 
@@ -106,9 +119,12 @@ export async function POST(
         reference: initialized.reference,
       }, { status: 202 });
     } catch (error) {
-      await prisma.onlineOrder.updateMany({
-        where: { id: order.id, organizationId: actor.organizationId, branchId: actor.branchId, paymentReference: reference, paymentStatus: "PENDING" },
-        data: { paymentStatus: "FAILED", paymentReference: null },
+      await prisma.$transaction(async tx => {
+        await tx.paystackPayment.updateMany({ where: { id: payment.id, status: "PENDING" }, data: { status: "FAILED", resultDescription: error instanceof Error ? error.message.slice(0, 500) : "Paystack initialization failed.", callbackReceivedAt: new Date() } });
+        await tx.onlineOrder.updateMany({
+          where: { id: order.id, organizationId: actor.organizationId, branchId: actor.branchId, paymentReference: reference, paymentStatus: "PENDING" },
+          data: { paymentStatus: "FAILED", paymentReference: null },
+        });
       });
       throw error;
     }
