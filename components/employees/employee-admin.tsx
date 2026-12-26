@@ -227,7 +227,7 @@ export function EmployeeAdmin({ organizationSlug, branchId }: { organizationSlug
     <main className="employee-admin">
       <header className="employee-admin-header">
         <div><Link href="/" className="employee-back">← Workspace overview</Link><p className="employee-eyebrow">PEOPLE & ACCESS</p><h1>Employee administration</h1><p>Manage branch staff, organization roles and secure onboarding.</p></div>
-        <button type="button" className="employee-refresh" onClick={() => { setLoading(true); void load(); }} disabled={loading || busy}>↻ Refresh</button>
+        <div className="employee-header-actions"><Link className="employee-refresh" href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/leave`}>Leave management →</Link><button type="button" className="employee-refresh" onClick={() => { setLoading(true); void load(); }} disabled={loading || busy}>↻ Refresh</button></div>
       </header>
       {error && <div className="employee-alert employee-alert-error" role="alert">{error}</div>}
       {notice && <div className="employee-alert employee-alert-success" role="status">{notice}</div>}
