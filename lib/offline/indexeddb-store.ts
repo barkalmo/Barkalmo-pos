@@ -1,9 +1,10 @@
 import { offlineNamespace, type OfflineOperation, type OfflineScope } from "./identity";
 
 const DB_NAME = "barkalmo-pos-offline";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const QUEUE = "queue";
 const KEYS = "device-keys";
+const SECRETS = "device-secrets";
 
 type StoredOperation = {
   id: string;
@@ -23,6 +24,7 @@ function openDatabase(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(QUEUE)) db.createObjectStore(QUEUE, { keyPath: "id" });
       if (!db.objectStoreNames.contains(KEYS)) db.createObjectStore(KEYS, { keyPath: "namespace" });
+      if (!db.objectStoreNames.contains(SECRETS)) db.createObjectStore(SECRETS, { keyPath: "namespace" });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Unable to open offline storage."));
@@ -116,6 +118,61 @@ export async function acknowledgeOfflineOperation(scope: OfflineScope, operation
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error ?? new Error("Unable to acknowledge offline operation."));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/** Store the paired-device token encrypted with this device's non-extractable IndexedDB key. */
+export async function saveOfflinePairingToken(scope: OfflineScope, token: string): Promise<void> {
+  const namespace = offlineNamespace(scope);
+  if (!token || token.length > 256) throw new Error("A valid offline pairing token is required.");
+  const db = await openDatabase();
+  try {
+    const key = await deviceKey(db, namespace);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(token));
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(SECRETS, "readwrite");
+      tx.objectStore(SECRETS).put({ namespace, iv: iv.buffer, ciphertext });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("Unable to protect device pairing token."));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function readOfflinePairingToken(scope: OfflineScope): Promise<string | null> {
+  const namespace = offlineNamespace(scope);
+  const db = await openDatabase();
+  try {
+    const stored = await new Promise<{ iv: ArrayBuffer; ciphertext: ArrayBuffer } | undefined>((resolve, reject) => {
+      const request = db.transaction(SECRETS, "readonly").objectStore(SECRETS).get(namespace);
+      request.onsuccess = () => resolve(request.result as { iv: ArrayBuffer; ciphertext: ArrayBuffer } | undefined);
+      request.onerror = () => reject(request.error);
+    });
+    if (!stored) return null;
+    const key = await deviceKey(db, namespace);
+    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, key, stored.ciphertext);
+    return new TextDecoder().decode(plaintext);
+  } finally {
+    db.close();
+  }
+}
+
+export async function clearOfflinePairingToken(scope: OfflineScope): Promise<void> {
+  const namespace = offlineNamespace(scope);
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(SECRETS, "readwrite");
+      tx.objectStore(SECRETS).delete(namespace);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("Unable to clear device pairing token."));
     });
   } finally {
     db.close();
