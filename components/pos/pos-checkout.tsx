@@ -65,7 +65,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
     let attempts = 0;
     let checking = false;
     let finished = false;
-    setNotice("Paystack has returned you to checkout. Waiting for verified payment confirmation…");
+    const noticeTimer = window.setTimeout(() => setNotice("Paystack has returned you to checkout. Waiting for verified payment confirmation…"), 0);
 
     const clearReturnQuery = () => {
       const url = new URL(window.location.href);
@@ -117,7 +117,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
       }
     }, 3000);
 
-    return () => window.clearInterval(timer);
+    return () => { window.clearTimeout(noticeTimer); window.clearInterval(timer); };
   }, [base, load]);
 
 
@@ -150,7 +150,6 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   async function checkout() {
     if (!cart.length || saving) return;
     setSaving(true); setError(""); setNotice("");
-    const receiptNo = `POS-${Date.now()}-${crypto.randomUUID()}`;
     try {
       if (paymentMethod === "PAYSTACK") {
         if (promotionCode.trim() || requestedPoints > 0) throw new Error("POS Paystack checkout currently requires promotion and loyalty discounts to be cleared.");
@@ -169,7 +168,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
       const response = await fetch(`${base}/sales`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ receiptNo, paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+        body: JSON.stringify({ paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Checkout could not be completed");
