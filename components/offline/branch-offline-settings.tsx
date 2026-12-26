@@ -132,6 +132,18 @@ export function BranchOfflineSettings({ organizationSlug, branchId }: { organiza
         {configuration.updatedAt && <p style={{ color: "#667085", fontSize: 12 }}>Last updated: {new Date(configuration.updatedAt).toLocaleString()}</p>}
       </section>
       <section style={{ border: "1px solid #ddd", borderRadius: 12, padding: 18, marginTop: 18 }}>
+        <h2>Branch server installer files</h2>
+        <p>Download the branch server package directly from this Barkalmo platform page. These files are for an administrator-managed Docker host on your branch LAN; they are not signed desktop installers.</p>
+        <ul style={{ display: "grid", gap: 9, paddingLeft: 20 }}>
+          <li><a href="/offline-installer/branch-server/INSTALL.md" download>Installation guide (INSTALL.md)</a></li>
+          <li><a href="/offline-installer/branch-server/docker-compose.yml" download>Docker Compose service (docker-compose.yml)</a></li>
+          <li><a href="/offline-installer/branch-server/Dockerfile" download>Container build file (Dockerfile)</a></li>
+          <li><a href="/offline-installer/branch-server/server.mjs" download>Branch server runtime (server.mjs)</a></li>
+          <li><a href="/offline-installer/branch-server/.env.example" download>Environment template (.env.example)</a></li>
+        </ul>
+        <p style={{ color: "#667085", fontSize: 13 }}>Save all five files in the same package folder, then follow the guide. Replace every placeholder locally. Never upload pairing tokens, encryption keys, TLS private keys or the completed .env file to Barkalmo support or source control.</p>
+      </section>
+      <section style={{ border: "1px solid #ddd", borderRadius: 12, padding: 18, marginTop: 18 }}>
         <h2>Pair a POS terminal</h2>
         <p>Each terminal must already be registered under this branch. A token is shown once; transfer it securely to that terminal&apos;s installer and branch-server configuration.</p>
         <label style={{ display: "grid", gap: 6, margin: "12px 0" }}>
