@@ -39,11 +39,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const org = await prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { currencyCode: true } });
     const profiles = await prisma.employeePayProfile.findMany({
       where: { organizationId: actor.organizationId, active: true, effectiveFrom: { lte: periodStart }, membership: { status: "ACTIVE", branches: { some: { branchId: actor.branchId } } } },
-      select: { membershipId: true, baseSalary: true, fixedAllowance: true, standardDeduction: true, currencyCode: true, payFrequency: true },
+      select: { membershipId: true, baseSalary: true, fixedAllowance: true, standardDeduction: true, currencyCode: true, payFrequency: true, payBasis: true },
     });
     if (!profiles.length) return NextResponse.json({ error: "No active employee pay profiles exist for this branch and period." }, { status: 409 });
     const currencyCode = org?.currencyCode ?? "KES";
-    if (profiles.some(p => p.currencyCode !== currencyCode || p.payFrequency !== "MONTHLY")) return NextResponse.json({ error: "All included profiles must use the organisation currency and monthly pay frequency." }, { status: 409 });
+    if (profiles.some(p => p.currencyCode !== currencyCode || p.payFrequency !== "MONTHLY" || !["FIXED_MONTHLY", "DAILY", "HOURLY"].includes(p.payBasis))) return NextResponse.json({ error: "All included profiles must use the organisation currency, monthly frequency and a supported pay basis." }, { status: 409 });
     const unpaidTypes = await prisma.leavePolicy.findMany({ where: { organizationId: actor.organizationId, active: true, paid: false }, select: { leaveType: true } });
     const unpaidLeaveTypes = [...new Set(["UNPAID", ...unpaidTypes.map(x => x.leaveType)])];
     const unpaidRequests = await prisma.leaveRequest.findMany({
@@ -51,6 +51,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       select: { membershipId: true, startDate: true, endDate: true },
     });
     const daysInMonth = periodEnd.getUTCDate();
+    const [attendance, paidHolidays] = await Promise.all([
+      prisma.attendanceRecord.findMany({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, membershipId: { in: profiles.map(p => p.membershipId) }, workDate: { gte: periodStart, lte: periodEnd }, status: "PRESENT" },
+        select: { membershipId: true, hoursWorked: true, workDate: true },
+      }),
+      prisma.publicHoliday.findMany({
+        where: { organizationId: actor.organizationId, branchId: actor.branchId, paid: true, holidayDate: { gte: periodStart, lte: periodEnd } },
+        select: { holidayDate: true, appliesToAll: true, membershipIds: true },
+      }),
+    ]);
+    const attendanceByMembership = new Map<string, { days: Set<number>; hours: Prisma.Decimal }>();
+    for (const record of attendance) {
+      const current = attendanceByMembership.get(record.membershipId) ?? { days: new Set<number>(), hours: new Prisma.Decimal(0) };
+      current.days.add(record.workDate.getTime());
+      current.hours = current.hours.plus(record.hoursWorked);
+      attendanceByMembership.set(record.membershipId, current);
+    }
     const unpaidDaysByMembership = new Map<string, Set<number>>();
     for (const request of unpaidRequests) {
       const from = request.startDate > periodStart ? request.startDate : periodStart;
@@ -61,12 +78,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     const lines = profiles.map(p => {
       const unpaidLeaveDays = Math.min(daysInMonth, unpaidDaysByMembership.get(p.membershipId)?.size ?? 0);
-      const grossPay = p.baseSalary.plus(p.fixedAllowance);
+      const recorded = attendanceByMembership.get(p.membershipId) ?? { days: new Set<number>(), hours: new Prisma.Decimal(0) };
+      const paidHolidayDays = p.payBasis === "DAILY" ? paidHolidays.filter(h => h.appliesToAll || h.membershipIds.includes(p.membershipId)).filter(h => !recorded.days.has(h.holidayDate.getTime())).length : 0;
+      const attendanceDays = new Prisma.Decimal(recorded.days.size + paidHolidayDays);
+      const attendanceHours = recorded.hours;
+      const grossPay = p.payBasis === "FIXED_MONTHLY"
+        ? p.baseSalary.plus(p.fixedAllowance)
+        : p.payBasis === "DAILY"
+          ? p.baseSalary.mul(attendanceDays).plus(p.fixedAllowance)
+          : p.baseSalary.mul(attendanceHours).plus(p.fixedAllowance);
       const availableAfterStandard = grossPay.minus(p.standardDeduction);
-      const calculatedUnpaidDeduction = p.baseSalary.mul(unpaidLeaveDays).div(daysInMonth).toDecimalPlaces(2);
+      const calculatedUnpaidDeduction = p.payBasis === "FIXED_MONTHLY" ? p.baseSalary.mul(unpaidLeaveDays).div(daysInMonth).toDecimalPlaces(2) : new Prisma.Decimal(0);
       const unpaidLeaveDeduction = calculatedUnpaidDeduction.greaterThan(availableAfterStandard) ? availableAfterStandard : calculatedUnpaidDeduction;
       const deductions = p.standardDeduction.plus(unpaidLeaveDeduction);
-      return { organizationId: actor.organizationId, membershipId: p.membershipId, baseSalary: p.baseSalary, allowance: p.fixedAllowance, deductions: p.standardDeduction, unpaidLeaveDays, unpaidLeaveDeduction, grossPay, netPay: grossPay.minus(deductions) };
+      return { organizationId: actor.organizationId, membershipId: p.membershipId, baseSalary: p.baseSalary, allowance: p.fixedAllowance, deductions: p.standardDeduction, unpaidLeaveDays, unpaidLeaveDeduction, attendanceDays, attendanceHours, payBasis: p.payBasis, grossPay, netPay: grossPay.minus(deductions) };
     });
     const totalGross = lines.reduce((sum,line)=>sum.plus(line.grossPay),new Prisma.Decimal(0));
     const totalDeductions = lines.reduce((sum,line)=>sum.plus(line.deductions).plus(line.unpaidLeaveDeduction),new Prisma.Decimal(0));
