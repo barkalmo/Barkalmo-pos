@@ -105,6 +105,7 @@ export async function POST(
         environment: configuration.environment as "TEST" | "LIVE",
         email: order.customerEmail,
         amountSubunits,
+        currencyCode: order.organization.currencyCode,
         reference,
         callbackUrl: new URL("/api/payments/paystack/return", request.nextUrl.origin).toString(),
         metadata: {
