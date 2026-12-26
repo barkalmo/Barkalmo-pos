@@ -8,26 +8,22 @@ function isPrivateIpv4(host: string): boolean {
     (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
 }
 
-/** Restrict LAN targets to local addresses; never send branch records to an arbitrary public host. */
+/** Restrict LAN targets to local addresses and HTTPS; never send branch records to public hosts. */
 export function validateLanServerUrl(raw: string): URL {
   const url = new URL(raw);
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const localHost = host === "localhost" || host.endsWith(".local") ||
     isPrivateIpv4(host) || host === "::1" || host.startsWith("fe80:");
-  if (!localHost || !["http:", "https:"].includes(url.protocol) ||
+  if (!localHost || url.protocol !== "https:" ||
       url.username || url.password || url.search || url.hash) {
-    throw new Error("LAN server must use a local network address without embedded credentials, query strings or fragments.");
+    throw new Error("LAN server must use HTTPS on a local network address without embedded credentials, query strings or fragments.");
   }
   return url;
 }
 
 export type LanSyncAcknowledgement = { operationId: string; accepted: true };
 
-/**
- * Transport contract for the optional branch server.
- * The installer/server must provide /v1/sync and issue a short-lived pairing token.
- * The token is supplied at call time and is never persisted by this module.
- */
+/** Pairing tokens are supplied at call time and are never persisted by this module. */
 export async function sendOperationToLanServer<T>(
   baseUrl: string,
   pairingToken: string,
