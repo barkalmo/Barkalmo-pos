@@ -6,12 +6,13 @@ import styles from "./pos-checkout.module.css";
 
 type Product = { id: string; name: string; sku: string; unitPrice: string; unitOfMeasure: string; quantityScale: number; trackInventory: boolean; branchStock: string; codes: { value: string; type: string }[] };
 type CartLine = { product: Product; quantity: string };
-type Customer = { id: string; customerCode: string; displayName: string; phone: string | null; pointsBalance: number };
+type Customer = { id: string; customerCode: string; displayName: string; email: string | null; phone: string | null; pointsBalance: number };
 type LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
 type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; promotionDiscount: string; promotion: { name: string; code: string | null; discount: string } | null; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
+type ReconciliationItem = { reference: string; amount: string; currencyCode: string; resultDescription: string | null; sale: { id: string; receiptNo: string; status: string; grandTotal: string; createdAt: string } };
 type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; loyaltyDiscount?: string; loyaltyPointsRedeemed?: number; promotionDiscount?: string; customer?: { displayName: string; customerCode: string } | null; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
-const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER"];
+const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER", "PAYSTACK"];
 const money = (value: string | number) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: string; branchId: string }) {
@@ -20,9 +21,12 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram>({ enabled: false, earnPointsPerCurrency: "1", redemptionValuePerPoint: "0.01", minimumRedemptionPoints: 100 });
   const [customerId, setCustomerId] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
   const [redeemPoints, setRedeemPoints] = useState("0");
   const [promotionCode, setPromotionCode] = useState("");
   const [history, setHistory] = useState<SaleHistory[]>([]);
+  const [reconciliationItems, setReconciliationItems] = useState<ReconciliationItem[]>([]);
+  const [reconciling, setReconciling] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [search, setSearch] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("CASH");
@@ -36,26 +40,91 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const load = useCallback(async () => {
     setError("");
     try {
-      const [productResponse, salesResponse, customerResponse, programResponse] = await Promise.all([
+      const [productResponse, salesResponse, customerResponse, programResponse, reconciliationResponse] = await Promise.all([
         fetch(`${base}/products`, { cache: "no-store" }),
         fetch(`${base}/sales`, { cache: "no-store" }),
         fetch(`${base}/customers`, { cache: "no-store" }),
         fetch(`${base}/loyalty-program`, { cache: "no-store" }),
+        fetch(`${base}/sales/paystack/reconcile`, { cache: "no-store" }),
       ]);
-      const [productData, salesData, customerData, programData] = await Promise.all([
-        productResponse.json(), salesResponse.json(), customerResponse.json(), programResponse.json(),
+      const [productData, salesData, customerData, programData, reconciliationData] = await Promise.all([
+        productResponse.json(), salesResponse.json(), customerResponse.json(), programResponse.json(), reconciliationResponse.json(),
       ]);
       if (!productResponse.ok) throw new Error(productData.error || "Unable to load products");
       setProducts(productData.products || []);
       if (salesResponse.ok) setHistory(salesData.sales || []);
       if (customerResponse.ok) setCustomers(customerData.customers || []);
       if (programResponse.ok) setLoyaltyProgram(programData.program);
+      if (reconciliationResponse.ok) setReconciliationItems(reconciliationData.payments || []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load point of sale");
     } finally { setLoading(false); }
   }, [base]);
 
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get("reference") || "";
+    if (params.get("payment") !== "processing" || !reference) return;
+
+    let attempts = 0;
+    let checking = false;
+    let finished = false;
+    const noticeTimer = window.setTimeout(() => setNotice("Paystack has returned you to checkout. Waiting for verified payment confirmation…"), 0);
+
+    const clearReturnQuery = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("payment");
+      url.searchParams.delete("reference");
+      window.history.replaceState({}, "", url.toString());
+    };
+
+    const timer = window.setInterval(async () => {
+      if (checking || finished) return;
+      checking = true;
+      attempts += 1;
+      try {
+        const response = await fetch(`${base}/sales/paystack?reference=${encodeURIComponent(reference)}`, { cache: "no-store" });
+        const data = await response.json();
+        if (response.ok && data.status === "SUCCESS" && data.sale?.status === "COMPLETED") {
+          finished = true;
+          window.clearInterval(timer);
+          await load();
+          setNotice(`Paystack payment confirmed. Receipt ${data.sale.receiptNo} is in recent sales.`);
+          clearReturnQuery();
+        } else if (response.ok && data.status === "FAILED") {
+          finished = true;
+          window.clearInterval(timer);
+          await load();
+          setError("Paystack did not complete this payment. The pending sale was closed.");
+          clearReturnQuery();
+        } else if (response.ok && data.status === "DUPLICATE") {
+          finished = true;
+          window.clearInterval(timer);
+          await load();
+          setError("Paystack confirms a payment, but the sale needs staff reconciliation before fulfilment. Keep reference " + reference + " for support.");
+          clearReturnQuery();
+        } else if (attempts >= 40) {
+          finished = true;
+          window.clearInterval(timer);
+          setNotice("Payment confirmation is still pending. Refresh recent sales later; the sale will only complete after server verification.");
+          clearReturnQuery();
+        }
+      } catch {
+        if (attempts >= 40) {
+          finished = true;
+          window.clearInterval(timer);
+          setNotice("Payment confirmation is still pending. Refresh recent sales later.");
+          clearReturnQuery();
+        }
+      } finally {
+        checking = false;
+      }
+    }, 3000);
+
+    return () => { window.clearTimeout(noticeTimer); window.clearInterval(timer); };
+  }, [base, load]);
+
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -86,12 +155,24 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   async function checkout() {
     if (!cart.length || saving) return;
     setSaving(true); setError(""); setNotice("");
-    const receiptNo = `POS-${Date.now()}-${crypto.randomUUID()}`;
     try {
+      if (paymentMethod === "PAYSTACK") {
+                const response = await fetch(`${base}/sales/paystack`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: customerEmail.trim() || selectedCustomer?.email || "", customerId: customerId || null, promotionCode: promotionCode.trim(), redeemPoints: requestedPoints, lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Paystack checkout could not be started.");
+        if (typeof data.authorizationUrl !== "string" || !data.authorizationUrl.startsWith("https://checkout.paystack.com/")) throw new Error("Paystack returned an invalid checkout address.");
+        setNotice("Opening secure Paystack checkout…");
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
       const response = await fetch(`${base}/sales`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ receiptNo, paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+        body: JSON.stringify({ paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Checkout could not be completed");
@@ -103,6 +184,25 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
     } finally { setSaving(false); }
   }
 
+  async function reconcilePaidSale(reference: string) {
+    if (reconciling) return;
+    setReconciling(reference); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${base}/sales/paystack/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Sale still requires reconciliation.");
+      setNotice("Verified payment reconciled. The sale is now completed and stock/accounting records are posted.");
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Sale still requires reconciliation.");
+      await load();
+    } finally { setReconciling(""); }
+  }
+
   return (
     <main className={styles.page}>
       <header className={styles.header}>
@@ -112,6 +212,14 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
 
       {error && <div className={styles.error} role="alert">{error}</div>}
       {notice && <div className={styles.success} role="status">{notice}</div>}
+      {reconciliationItems.length > 0 && <section className={styles.receipt} aria-labelledby="paystack-reconciliation-title">
+        <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>PAYMENT VERIFIED</span><h2 id="paystack-reconciliation-title">Sales awaiting stock reconciliation</h2></div><span className={styles.count}>{reconciliationItems.length}</span></div>
+        <p>These payments were confirmed by Paystack, but stock or traceable-lot availability changed before fulfilment. Reconcile stock through the normal receiving or inventory workflow, then retry below. The provider is checked again before the sale is completed.</p>
+        {reconciliationItems.map(item => <div key={item.reference} className={styles.receiptTotal}>
+          <span><strong>{item.sale.receiptNo}</strong><small>{item.reference} · {item.resultDescription || "Stock reconciliation required"}</small></span>
+          <span><strong>{item.currencyCode} {money(item.amount)}</strong><button type="button" className={styles.secondary} disabled={Boolean(reconciling)} onClick={() => void reconcilePaidSale(item.reference)}>{reconciling === item.reference ? "Checking…" : "Retry reconciliation"}</button></span>
+        </div>)}
+      </section>}
 
       {receipt && <section className={styles.receipt} id="sale-receipt">
         <div className={styles.receiptTop}><div><span className={styles.eyebrow}>SALE COMPLETED</span><h2>Receipt</h2><p>{receipt.receiptNo}</p></div><button type="button" className={styles.secondary} onClick={() => window.print()}>Print receipt</button></div>
@@ -148,17 +256,19 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
             <div className={styles.lineControls}><input aria-label={`Quantity for ${line.product.name}`} type="number" min="0.001" step={1 / (10 ** line.product.quantityScale)} value={line.quantity} onChange={(e) => updateQuantity(line.product.id, e.target.value)} /><strong>KES {money(Number(line.product.unitPrice) * Number(line.quantity || 0))}</strong><button type="button" onClick={() => removeProduct(line.product.id)} aria-label={`Remove ${line.product.name}`}>×</button></div>
           </div>)}</div>}
           <div className={styles.payment}>
-            <label>Customer (optional)<select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>
+            <label>Customer (optional)<select value={customerId} onChange={(e) => { const nextId = e.target.value; setCustomerId(nextId); setCustomerEmail(customers.find((customer) => customer.id === nextId)?.email || ""); setRedeemPoints("0"); }}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.customerCode} · {customer.pointsBalance} pts</option>)}</select></label>
             {selectedCustomer && <p>{selectedCustomer.pointsBalance.toLocaleString()} loyalty points available for {selectedCustomer.displayName}.</p>}
+            {paymentMethod === "PAYSTACK" && <p>Promotions and loyalty redemptions are reserved securely while payment is pending. If payment fails, reserved loyalty points are restored. The sale completes only after provider verification.</p>}
+            {paymentMethod === "PAYSTACK" && <label>Customer email for Paystack<input type="email" value={customerEmail || selectedCustomer?.email || ""} onChange={(e) => setCustomerEmail(e.target.value)} maxLength={254} placeholder="customer@example.com" autoComplete="email" required /></label>}
             <label>Promotion code (optional)<input value={promotionCode} onChange={(e) => setPromotionCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} maxLength={40} placeholder="Enter offer code" /></label>
             {selectedCustomer && loyaltyProgram.enabled && <label>Redeem points (minimum {loyaltyProgram.minimumRedemptionPoints})<input type="number" min="0" max={selectedCustomer.pointsBalance} step="1" value={redeemPoints} onChange={(e) => setRedeemPoints(e.target.value)} /><small>Estimated discount: KES {money(estimatedDiscount)}. Final eligibility is checked securely during checkout.</small></label>}
           </div>
           <div className={styles.totals}><div><span>Items / quantity</span><strong>{cart.length} / {cartCount.toLocaleString("en-KE")}</strong></div><div><span>Subtotal</span><strong>KES {money(total)}</strong></div>{promotionCode && <div><span>Promotion</span><strong>Validated at checkout</strong></div>}{estimatedDiscount > 0 && <div><span>Loyalty discount</span><strong>− KES {money(estimatedDiscount)}</strong></div>}<div><span>Tax</span><strong>KES 0.00</strong></div><div className={styles.grand}><span>Total due</span><strong>KES {money(estimatedDue)}</strong></div></div>
           <div className={styles.payment}>
-            <label>Payment method<select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
-            {paymentMethod !== "CASH" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
-            <button type="button" className={styles.checkout} disabled={!cart.length || estimatedDue <= 0 || saving} onClick={checkout}>{saving ? "Processing sale…" : promotionCode ? "Complete sale · apply promotion" : `Complete sale · KES ${money(estimatedDue)}`}</button>
-            <p>Prices are loaded from the organization catalogue. Inventory is checked and decremented on the server during checkout.</p>
+            <label>Payment method<select value={paymentMethod} onChange={(e) => { const nextMethod = e.target.value; setPaymentMethod(nextMethod);  }}>{METHODS.map((method) => <option key={method} value={method}>{method.replace(/_/g, " ")}</option>)}</select></label>
+            {paymentMethod !== "CASH" && paymentMethod !== "PAYSTACK" && <label>Payment reference (optional)<input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={120} placeholder="Transaction or approval reference" /></label>}
+            <button type="button" className={styles.checkout} disabled={!cart.length || estimatedDue <= 0 || saving} onClick={checkout}>{saving ? "Processing…" : paymentMethod === "PAYSTACK" ? `Continue to Paystack · KES ${money(estimatedDue)}` : promotionCode ? "Complete sale · apply promotion" : `Complete sale · KES ${money(estimatedDue)}`}</button>
+            <p>Prices are loaded from the organisation catalogue. For Paystack, the sale remains pending and stock is only committed after the verified payment webhook.</p>
           </div>
         </aside>
       </div>

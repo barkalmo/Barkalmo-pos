@@ -58,6 +58,13 @@ enum MpesaPaymentStatus {
   DUPLICATE
 }
 
+enum PaystackPaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  DUPLICATE
+}
+
 enum SubscriptionStatus {
   TRIALING
   ACTIVE
@@ -228,6 +235,7 @@ model User {
   processedOnlineOrderRefunds OnlineOrderRefund[] @relation("OnlineOrderRefundProcessor")
   cashierCashMovements CashMovement[] @relation("CashMovementActor")
   initiatedMpesaPayments MpesaPayment[]
+  initiatedPaystackPayments PaystackPayment[]
   recordedSubscriptionPayments SubscriptionPayment[]
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
@@ -289,7 +297,9 @@ model Organization {
   onlineOrderRefunds OnlineOrderRefund[]
   onlineStockReservations OnlineStockReservation[]
   mpesaConfiguration MpesaConfiguration?
+  paystackConfiguration PaystackConfiguration?
   mpesaPayments MpesaPayment[]
+  paystackPayments PaystackPayment[]
   subscription Subscription?
   subscriptionInvoices SubscriptionInvoice[]
   financeEntries FinanceEntry[]
@@ -303,6 +313,7 @@ model Organization {
   publicHolidays PublicHoliday[]
   attendanceRecords AttendanceRecord[]
   payrollProfiles EmployeePayProfile[]
+  employeePayPolicyTemplates EmployeePayPolicyTemplate[]
   payrollRuns PayrollRun[]
   accounts Account[]
   journalEntries JournalEntry[]
@@ -417,6 +428,7 @@ model Branch {
   onlineOrderRefunds OnlineOrderRefund[]
   onlineStockReservations OnlineStockReservation[]
   mpesaPayments MpesaPayment[]
+  paystackPayments PaystackPayment[]
   memberships        MembershipBranch[]
   employeeInvitations EmployeeInvitation[]
   cashierShifts CashierShift[]
@@ -816,6 +828,7 @@ model Sale {
   customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   loyaltyTransactions LoyaltyTransaction[]
   returns     SaleReturn[]
+  paystackPayments PaystackPayment[]
   createdAt   DateTime    @default(now())
   @@unique([branchId, receiptNo])
   @@index([branchId, createdAt])
@@ -1136,6 +1149,7 @@ model OnlineOrder {
   lines            OnlineOrderLine[]
   stockReservations OnlineStockReservation[]
   mpesaPayments MpesaPayment[]
+  paystackPayments PaystackPayment[]
   refunds OnlineOrderRefund[]
   paymentStatus    OnlineOrderPaymentStatus @default(PENDING)
   paymentMethod PaymentMethod?
@@ -1348,6 +1362,9 @@ model EmployeePayProfile {
   currencyCode   String @db.VarChar(3)
   payFrequency   String @default("MONTHLY") @db.VarChar(20)
   payBasis       String @default("FIXED_MONTHLY") @db.VarChar(20)
+  restDayPayTreatment String @default("UNPAID") @db.VarChar(20)
+  restDayPaidHours Decimal @default(8) @db.Decimal(5, 2)
+  employeeCategory String @default("GENERAL") @db.VarChar(40)
   effectiveFrom  DateTime @db.Date
   active         Boolean @default(true)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1355,6 +1372,24 @@ model EmployeePayProfile {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   @@unique([organizationId, membershipId])
+  @@index([organizationId, active])
+}
+
+model EmployeePayPolicyTemplate {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  categoryKey        String   @db.VarChar(40)
+  categoryName       String   @db.VarChar(100)
+  payBasis           String   @default("FIXED_MONTHLY") @db.VarChar(20)
+  restDayPayTreatment String  @default("UNPAID") @db.VarChar(20)
+  restDayPaidHours   Decimal  @default(8) @db.Decimal(5, 2)
+  active             Boolean  @default(true)
+  createdById        String
+  updatedById        String
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@unique([organizationId, categoryKey])
   @@index([organizationId, active])
 }
 
@@ -1397,6 +1432,9 @@ model PayrollLine {
   attendanceDays Decimal @default(0) @db.Decimal(8, 2)
   attendanceHours Decimal @default(0) @db.Decimal(10, 2)
   payBasis       String @default("FIXED_MONTHLY") @db.VarChar(20)
+  restDayPayTreatment String @default("UNPAID") @db.VarChar(20)
+  restDayDays    Decimal @default(0) @db.Decimal(8, 2)
+  restDayHours   Decimal @default(0) @db.Decimal(10, 2)
   grossPay       Decimal @db.Decimal(18, 2)
   netPay         Decimal @db.Decimal(18, 2)
   note           String?
@@ -1484,6 +1522,22 @@ model MpesaConfiguration {
   organization              Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @updatedAt
+  @@index([enabled])
+}
+
+
+model PaystackConfiguration {
+  id                       String   @id @default(cuid())
+  organizationId           String   @unique
+  publicKey                String   @db.VarChar(300)
+  secretKeyCiphertext      String
+  webhookSecretCiphertext String?
+  environment              String   @default("TEST") @db.VarChar(12)
+  enabled                  Boolean  @default(false)
+  updatedById              String
+  organization             Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
   @@index([enabled])
 }
 
@@ -1649,3 +1703,51 @@ model AttendanceRecord {
   @@index([organizationId, membershipId, workDate])
 }
 
+
+
+model PlatformPaymentProvider {
+  provider    String   @id @db.VarChar(20)
+  enabled     Boolean  @default(true)
+  updatedById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([enabled])
+}
+
+model PlatformAdminAuditEvent {
+  id          String   @id @default(cuid())
+  actorUserId String
+  action      String   @db.VarChar(120)
+  entityType  String   @db.VarChar(80)
+  entityId    String?  @db.VarChar(120)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+}
+
+
+model PaystackPayment {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  onlineOrderId  String?
+  saleId         String?
+  initiatedById  String
+  reference      String @unique @db.VarChar(120)
+  amount         Decimal @db.Decimal(18, 2)
+  currencyCode   String @db.VarChar(3)
+  status         PaystackPaymentStatus @default(PENDING)
+  resultDescription String? @db.VarChar(500)
+  callbackReceivedAt DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  onlineOrder    OnlineOrder? @relation(fields: [organizationId, onlineOrderId], references: [organizationId, id], onDelete: Restrict)
+  sale           Sale? @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  initiatedBy    User @relation(fields: [initiatedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([organizationId, branchId, status, createdAt])
+  @@index([onlineOrderId, createdAt])
+  @@index([saleId, createdAt])
+}

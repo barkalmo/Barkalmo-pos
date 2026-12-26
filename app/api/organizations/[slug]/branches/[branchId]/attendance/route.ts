@@ -59,10 +59,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (restDay || holiday || leave) {
       const reason = restDay ? "SCHEDULED_REST_DAY" : holiday ? "PUBLIC_HOLIDAY" : "APPROVED_LEAVE";
       const offStatus = restDay ? "REST_DAY" : holiday ? "PUBLIC_HOLIDAY" : "LEAVE";
-      const record = await prisma.attendanceRecord.upsert({
-        where: { branchId_membershipId_workDate: { branchId: actor.branchId, membershipId, workDate } },
-        create: { organizationId: actor.organizationId, branchId: actor.branchId, membershipId, workDate, status: offStatus, note: reason, recordedById: actor.userId },
-        update: { status: offStatus, clockIn: null, clockOut: null, hoursWorked: 0, note: reason, recordedById: actor.userId },
+      const record = await prisma.$transaction(async tx => {
+        const saved = await tx.attendanceRecord.upsert({
+          where: { branchId_membershipId_workDate: { branchId: actor.branchId, membershipId, workDate } },
+          create: { organizationId: actor.organizationId, branchId: actor.branchId, membershipId, workDate, status: offStatus, note: reason, recordedById: actor.userId },
+          update: { status: offStatus, clockIn: null, clockOut: null, hoursWorked: 0, note: reason, recordedById: actor.userId },
+        });
+        await tx.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "attendance.protected_day.applied", entityType: "AttendanceRecord", entityId: saved.id, metadata: { membershipId, workDate: workDate.toISOString(), reason, holidayId: holiday?.id ?? null, leaveId: leave?.id ?? null } } });
+        return saved;
       });
       return NextResponse.json({ error: "Attendance is disabled for this employee on this date.", reason, recordId: record.id, holiday: holiday ? { name: holiday.name, paid: holiday.paid } : null }, { status: 409 });
     }

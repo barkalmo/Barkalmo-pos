@@ -7,12 +7,13 @@ import styles from "./online-orders.module.css";
 type OrderLine = { id: string; productName: string; sku: string; quantity: string; unitPrice: string; lineTotal: string };
 type OrderRefund = { id: string; amount: string; providerReference: string; reason: string; createdAt: string };
 type MpesaPayment = { id: string; status: "PENDING" | "SUCCESS" | "FAILED" | "DUPLICATE"; phoneNumber: string; amount: string; mpesaReceiptNumber: string | null; createdAt: string };
+type PaystackPayment = { id: string; status: "PENDING" | "SUCCESS" | "FAILED" | "DUPLICATE"; amount: string; currencyCode: string; reference: string; createdAt: string };
 type Order = {
   id: string; reference: string; customerName: string; customerPhone: string; customerEmail: string | null;
   fulfillmentType: "PICKUP" | "DELIVERY"; deliveryAddress: string | null; customerNote: string | null;
   status: "NEW" | "CONFIRMED" | "READY" | "FULFILLED" | "CANCELLED"; subtotal: string; total: string;
   paymentStatus: "PENDING" | "PAID_VERIFIED" | "PARTIALLY_REFUNDED" | "FAILED" | "REFUNDED"; paymentReference: string | null; paymentMethod: string | null;
-  createdAt: string; lines: OrderLine[]; refunds: OrderRefund[]; mpesaPayments: MpesaPayment[];
+  createdAt: string; lines: OrderLine[]; refunds: OrderRefund[]; mpesaPayments: MpesaPayment[]; paystackPayments: PaystackPayment[];
 };
 const money = (value: string) => Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const labels: Record<Order["status"], string> = { NEW: "New", CONFIRMED: "Confirmed", READY: "Ready", FULFILLED: "Fulfilled", CANCELLED: "Cancelled" };
@@ -69,6 +70,24 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
     finally { setBusy(""); }
   }
 
+  async function requestPaystack(order: Order) {
+    setBusy(order.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${base}/${encodeURIComponent(order.id)}/paystack`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Paystack checkout could not be started.");
+      if (typeof result.authorizationUrl !== "string" || !result.authorizationUrl.startsWith("https://checkout.paystack.com/")) {
+        throw new Error("Paystack returned an invalid checkout address.");
+      }
+      window.location.assign(result.authorizationUrl);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Paystack checkout could not be started.");
+      setBusy("");
+    }
+  }
+
   async function openMpesaSettings() {
     setMpesaSettingsOpen(value => !value);
     if (mpesaSettingsOpen) return;
@@ -102,7 +121,7 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
   }
 
   useEffect(() => {
-    if (!orders.some(order => order.mpesaPayments?.some(payment => payment.status === "PENDING"))) return;
+    if (!orders.some(order => order.mpesaPayments?.some(payment => payment.status === "PENDING") || order.paystackPayments?.some(payment => payment.status === "PENDING"))) return;
     const timer = window.setInterval(() => { void load(); }, 5000);
     return () => window.clearInterval(timer);
   }, [orders, load]);
@@ -207,8 +226,9 @@ export function OnlineOrders({ organizationSlug, branchId }: { organizationSlug:
         <div className={styles.orderGrid}><div><span className={styles.label}>CUSTOMER</span><strong>{order.customerName}</strong><a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>{order.customerEmail && <a href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a>}</div><div><span className={styles.label}>FULFILMENT</span><strong>{order.fulfillmentType === "PICKUP" ? "Branch collection" : "Delivery requested"}</strong><p>{order.deliveryAddress || "Customer will collect from this branch."}</p></div><div><span className={styles.label}>ORDER TOTAL</span><strong className={styles.amount}>KES {money(order.total)}</strong><p>{order.lines.length} product line(s)</p></div></div>
         <div className={styles.lines}>{order.lines.map(line => <div key={line.id}><span>{line.productName} <small>({line.sku})</small> × {line.quantity}</span><b>KES {money(line.lineTotal)}</b></div>)}</div>
         {order.customerNote && <p className={styles.note}><b>Customer note:</b> {order.customerNote}</p>}
-        <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus === "PARTIALLY_REFUNDED" ? "Partially refunded" : order.paymentStatus}</span><div>{actions(order)}{(order.paymentStatus === "PAID_VERIFIED" || order.paymentStatus === "PARTIALLY_REFUNDED") && <button className={styles.refresh} onClick={() => void refund(order)} disabled={busy === order.id}>Record refund</button>}</div></div>
+        <div className={styles.orderBottom}><span>Subtotal: KES {money(order.subtotal)} · Payment: {order.paymentStatus === "PAID_VERIFIED" ? `Verified (${order.paymentReference || "reference saved"})` : order.paymentStatus === "PARTIALLY_REFUNDED" ? "Partially refunded" : order.paymentStatus}</span><div>{actions(order)}{order.paymentStatus !== "PAID_VERIFIED" && order.paymentStatus !== "PARTIALLY_REFUNDED" && order.paymentStatus !== "REFUNDED" && order.status !== "CANCELLED" && <><button className={styles.refresh} onClick={() => void requestMpesa(order)} disabled={busy === order.id}>Send M-Pesa prompt</button>{order.customerEmail && <button className={styles.refresh} onClick={() => void requestPaystack(order)} disabled={busy === order.id}>Pay with Paystack</button>}</>}{(order.paymentStatus === "PAID_VERIFIED" || order.paymentStatus === "PARTIALLY_REFUNDED") && <button className={styles.refresh} onClick={() => void refund(order)} disabled={busy === order.id}>Record refund</button>}</div></div>
         {order.mpesaPayments?.length > 0 && <div className={styles.lines}><b>M-Pesa attempts</b>{order.mpesaPayments.map(payment => <div key={payment.id}><span>{payment.status} · {payment.phoneNumber} · KES {money(payment.amount)}</span><b>{payment.mpesaReceiptNumber || new Date(payment.createdAt).toLocaleString()}</b></div>)}</div>}
+        {order.paystackPayments?.length > 0 && <div className={styles.lines}><b>Paystack attempts</b>{order.paystackPayments.map(payment => <div key={payment.id}><span>{payment.status} · {payment.currencyCode} {money(payment.amount)}</span><b>{payment.reference}</b></div>)}</div>}
         {order.refunds.length > 0 && <div className={styles.lines}><b>Refund history</b>{order.refunds.map(item => <div key={item.id}><span>KES {money(item.amount)} · {item.reason} <small>({item.providerReference})</small></span><b>{new Date(item.createdAt).toLocaleString()}</b></div>)}</div>}
       </article>)}</div>}
       {hasMore && <div className={styles.loadMore}><span>{orders.length} loaded · {totalOrders} total</span><button type="button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more orders"}</button></div>}

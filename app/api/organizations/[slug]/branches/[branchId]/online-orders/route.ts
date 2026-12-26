@@ -45,7 +45,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
-        include: { lines: { orderBy: { createdAt: "asc" }, select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } }, refunds: { orderBy: { createdAt: "desc" }, select: { id: true, amount: true, providerReference: true, reason: true, createdAt: true } }, mpesaPayments: { orderBy: { createdAt: "desc" }, take: 3, select: { id: true, status: true, phoneNumber: true, amount: true, mpesaReceiptNumber: true, createdAt: true } } },
+        include: { lines: { orderBy: { createdAt: "asc" }, select: { id: true, productName: true, sku: true, quantity: true, unitPrice: true, lineTotal: true } }, refunds: { orderBy: { createdAt: "desc" }, select: { id: true, amount: true, providerReference: true, reason: true, createdAt: true } }, mpesaPayments: { orderBy: { createdAt: "desc" }, take: 3, select: { id: true, status: true, phoneNumber: true, amount: true, mpesaReceiptNumber: true, createdAt: true } }, paystackPayments: { orderBy: { createdAt: "desc" }, take: 3, select: { id: true, status: true, amount: true, currencyCode: true, reference: true, createdAt: true } } },
       }),
       prisma.onlineOrder.count({ where }),
       prisma.onlineOrder.groupBy({ by: ["status"], where: { organizationId: actor.organizationId, branchId: actor.branchId }, _count: { _all: true } }),
@@ -60,6 +60,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       total: order.total.toString(), paymentStatus: order.paymentStatus, paymentReference: order.paymentReference, paymentMethod: order.paymentMethod, createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString(),
       refunds: order.refunds.map(refund => ({ id: refund.id, amount: refund.amount.toString(), providerReference: refund.providerReference, reason: refund.reason, createdAt: refund.createdAt.toISOString() })),
       mpesaPayments: order.mpesaPayments.map(payment => ({ id: payment.id, status: payment.status, phoneNumber: payment.phoneNumber, amount: payment.amount.toString(), mpesaReceiptNumber: payment.mpesaReceiptNumber, createdAt: payment.createdAt.toISOString() })),
+      paystackPayments: order.paystackPayments.map(payment => ({ id: payment.id, status: payment.status, amount: payment.amount.toString(), currencyCode: payment.currencyCode, reference: payment.reference, createdAt: payment.createdAt.toISOString() })),
       lines: order.lines.map(line => ({ ...line, quantity: line.quantity.toString(), unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString() })),
     })) });
   } catch (error) { return failure(error); }

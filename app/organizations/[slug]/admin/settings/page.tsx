@@ -5,6 +5,7 @@ import { hasActivePlatformAdminGrant } from "@/lib/auth/platform-admin";
 import { hasPermission } from "@/lib/domain/access-control";
 import { prisma } from "@/lib/prisma";
 import { OrganizationSettings } from "@/components/organization-admin/organization-settings";
+import { OrganizationPaymentSettings } from "@/components/organization-admin/organization-payment-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,10 @@ export default async function OrganizationSettingsPage({ params }: { params: Pro
         <section className="org-admin-section">
           <div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">PROFILE</span><h2>Organisation profile</h2><p>Changes are recorded in the organisation audit trail.</p></div></div>
           <OrganizationSettings organizationSlug={slug} />
+        </section>
+        <section className="org-admin-section">
+          <div className="org-admin-section-heading"><div><span className="org-admin-eyebrow">PAYMENT METHODS</span><h2>Payment provider settings</h2><p>Configure organisation-owned merchant accounts and choose which providers are enabled.</p></div></div>
+          <OrganizationPaymentSettings organizationSlug={slug} />
         </section>
       </div>
     </main>
