@@ -41,6 +41,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const actor = await requireOrganizationBranchContext(slug, branchId);
     if (!hasPermission(actor.permissions, "organization.manage")) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+    const platformProvider = await prisma.platformPaymentProvider.findUnique({ where: { provider: "MPESA" } });
+    if (platformProvider?.enabled === false) return NextResponse.json({ error: "M-Pesa is temporarily unavailable at platform level." }, { status: 409 });
     const encrypted = {
       consumerKeyCiphertext: encryptMpesaSecret(consumerKey),
       consumerSecretCiphertext: encryptMpesaSecret(consumerSecret),
