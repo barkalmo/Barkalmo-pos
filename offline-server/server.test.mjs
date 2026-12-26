@@ -91,7 +91,7 @@ test("branch inbox uploads to cloud and persists cloud acknowledgements", async 
     assert.deepEqual(result, { acknowledged: 1, pending: 0 });
     assert.equal(called, 1);
     const ackJournal = await readFile(join(dataDir, "cloud-acks.jsonl"), "utf8");
-    assert.equal(ackJournal.trim().split("\\n").length, 1);
+    assert.equal(ackJournal.trim().split("\n").length, 1);
   });
 });
 test("branch inbox reloads its durable journal after a server restart", async () => {
