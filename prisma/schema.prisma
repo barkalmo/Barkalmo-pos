@@ -240,6 +240,7 @@ model User {
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
   createdOfflineDeviceCredentials OfflineDeviceCredential[] @relation("OfflineDeviceCredentialCreator")
+  updatedOfflineBranchConfigurations BranchOfflineConfiguration[] @relation("OfflineBranchConfigurationUpdater")
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
@@ -321,6 +322,7 @@ model Organization {
   devices Device[]
   offlineDeviceCredentials OfflineDeviceCredential[]
   offlineOperations OfflineOperation[]
+  offlineConfiguration BranchOfflineConfiguration?
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -446,6 +448,7 @@ model Branch {
   devices Device[]
   offlineDeviceCredentials OfflineDeviceCredential[]
   offlineOperations OfflineOperation[]
+  offlineConfiguration BranchOfflineConfiguration?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -1535,6 +1538,24 @@ model OfflineDeviceCredential {
   @@index([createdById, createdAt])
 }
 
+
+
+model BranchOfflineConfiguration {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  enabled        Boolean  @default(false)
+  storageMode    String   @default("DEVICE") @db.VarChar(16)
+  branchServerUrl String?
+  updatedById    String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  updatedBy      User @relation("OfflineBranchConfigurationUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, branchId])
+  @@index([updatedById, updatedAt])
+}
 
 model OfflineOperation {
   id             String   @id @default(cuid())
