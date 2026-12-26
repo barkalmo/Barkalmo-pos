@@ -80,7 +80,7 @@ export async function POST(
   const promotionCode = typeof input.promotionCode === "string" ? input.promotionCode.trim().toUpperCase() : "";
   const redeemPoints = input.redeemPoints === undefined ? 0 : input.redeemPoints;
   if (
-    !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(emailInput) ||
+    (!emailInput.includes("@") || emailInput.startsWith("@") || emailInput.endsWith("@") || !emailInput.includes(".")) ||
     emailInput.length > 254 ||
     (input.customerId !== undefined && input.customerId !== null && typeof input.customerId !== "string") ||
     (input.promotionCode !== undefined && typeof input.promotionCode !== "string") ||
