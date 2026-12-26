@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
-import { normalizeKenyanPhone } from "@/lib/payments/mpesa-daraja";
+import { darajaStkQuery, decryptMpesaSecret, normalizeKenyanPhone } from "@/lib/payments/mpesa-daraja";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -29,6 +29,7 @@ export async function POST(request: NextRequest) {
   try {
     const payment = await prisma.mpesaPayment.findUnique({ where: { checkoutRequestId } });
     if (!payment || payment.status !== "PENDING") return accepted();
+    if (typeof callback?.MerchantRequestID !== "string" || callback.MerchantRequestID !== payment.merchantRequestId) return accepted();
 
     const resultDescription = typeof callback.ResultDesc === "string" ? callback.ResultDesc.slice(0, 500) : "";
     if (callback.ResultCode !== 0) {
@@ -49,6 +50,31 @@ export async function POST(request: NextRequest) {
         } });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       return accepted();
+    }
+
+    const savedConfig = await prisma.mpesaConfiguration.findUnique({ where: { organizationId: payment.organizationId } });
+    if (!savedConfig?.enabled) throw new Error("M-Pesa configuration is unavailable for callback verification.");
+    const verified = await darajaStkQuery({
+      businessShortCode: savedConfig.businessShortCode,
+      transactionType: savedConfig.transactionType as "CustomerPayBillOnline" | "CustomerBuyGoodsOnline",
+      environment: savedConfig.environment as "SANDBOX" | "PRODUCTION",
+      consumerKey: decryptMpesaSecret(savedConfig.consumerKeyCiphertext),
+      consumerSecret: decryptMpesaSecret(savedConfig.consumerSecretCiphertext),
+      passkey: decryptMpesaSecret(savedConfig.passkeyCiphertext),
+    }, checkoutRequestId);
+    if (verified.merchantRequestId !== payment.merchantRequestId || verified.resultCode !== "0") {
+      await prisma.mpesaPayment.updateMany({
+        where: { id: payment.id, status: "PENDING" },
+        data: {
+          status: verified.resultCode === "4999" ? "PENDING" : "FAILED",
+          resultCode: Number(verified.resultCode),
+          resultDescription: verified.resultDescription.slice(0, 500),
+          callbackReceivedAt: new Date(),
+        },
+      });
+      return verified.resultCode === "4999"
+        ? NextResponse.json({ ResultCode: 1, ResultDesc: "Payment is still processing." }, { status: 503 })
+        : accepted();
     }
 
     const metadata = callback.CallbackMetadata?.Item ?? [];
