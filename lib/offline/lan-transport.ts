@@ -23,6 +23,13 @@ export function validateLanServerUrl(raw: string): URL {
 
 export type LanSyncAcknowledgement = { operationId: string; accepted: true };
 
+export class LanServerHttpError extends Error {
+  constructor(public readonly status: number) {
+    super(`Branch server sync failed (${status}).`);
+    this.name = "LanServerHttpError";
+  }
+}
+
 /** Pairing tokens are supplied at call time and are never persisted by this module. */
 export async function sendOperationToLanServer<T>(
   baseUrl: string,
@@ -44,7 +51,7 @@ export async function sendOperationToLanServer<T>(
     body: JSON.stringify(operation),
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) throw new Error(`Branch server sync failed (${response.status}).`);
+  if (!response.ok) throw new LanServerHttpError(response.status);
   const result = await response.json() as Partial<LanSyncAcknowledgement>;
   if (result.operationId !== operation.id || result.accepted !== true) {
     throw new Error("Branch server did not confirm durable acceptance of this operation.");
