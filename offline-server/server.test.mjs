@@ -23,7 +23,7 @@ async function withServer(run) {
   const instance = await createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin });
   await new Promise(resolve => instance.server.listen(0, "127.0.0.1", resolve));
   const address = instance.server.address();
-  try { await run(`http://127.0.0.1:${address.port}`, dataDir); }
+  try { await run(`http://127.0.0.1:${address.port}`, dataDir, instance); }
   finally { await instance.close(); await rm(dataDir, { recursive: true, force: true }); }
 }
 const send = (base, body, auth = deviceTokens.pos_01) => fetch(base + "/v1/sync", {
@@ -71,6 +71,27 @@ test("branch inbox restricts browser origins", async () => {
   await withServer(async base => {
     const response = await fetch(base + "/v1/sync", { method: "OPTIONS", headers: { Origin: "https://attacker.example", "Access-Control-Request-Method": "POST" } });
     assert.equal(response.status, 403);
+  });
+});
+test("branch inbox uploads to cloud and persists cloud acknowledgements", async () => {
+  await withServer(async (base, dataDir, instance) => {
+    const pending = operation("operation_cloud_0001");
+    assert.equal((await send(base, pending)).status, 200);
+    let called = 0;
+    const result = await instance.syncCloudOnce(async (url, init) => {
+      called += 1;
+      assert.equal(new URL(String(url)).pathname, "/api/offline/sync");
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + deviceTokens.pos_01);
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.operations[0].id, pending.id);
+      return new Response(JSON.stringify({ accepted: [pending.id], conflicts: [] }), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      });
+    });
+    assert.deepEqual(result, { acknowledged: 1, pending: 0 });
+    assert.equal(called, 1);
+    const ackJournal = await readFile(join(dataDir, "cloud-acks.jsonl"), "utf8");
+    assert.equal(ackJournal.trim().split("\\n").length, 1);
   });
 });
 test("branch inbox reloads its durable journal after a server restart", async () => {
