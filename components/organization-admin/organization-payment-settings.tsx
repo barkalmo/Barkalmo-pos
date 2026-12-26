@@ -10,6 +10,7 @@ type ProviderState = {
 export function OrganizationPaymentSettings({ organizationSlug }: { organizationSlug: string }) {
   const endpoint = `/api/organizations/${encodeURIComponent(organizationSlug)}/admin/payment-settings`;
   const [providers, setProviders] = useState<ProviderState>({ mpesa: null, paystack: null });
+  const [platformAvailability, setPlatformAvailability] = useState({ mpesa: true, paystack: true });
   const [mpesa, setMpesa] = useState({ businessShortCode: "", transactionType: "CustomerPayBillOnline", environment: "SANDBOX", consumerKey: "", consumerSecret: "", passkey: "" });
   const [paystack, setPaystack] = useState({ publicKey: "", secretKey: "", environment: "TEST" });
   const [mpesaEnabled, setMpesaEnabled] = useState(false);
@@ -27,6 +28,7 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
       if (!active) return;
       const next = data.providers as ProviderState;
       setProviders(next);
+      setPlatformAvailability(data.platformAvailability || { mpesa: true, paystack: true });
       if (next.mpesa) {
         setMpesa(value => ({ ...value, businessShortCode: next.mpesa!.businessShortCode, transactionType: next.mpesa!.transactionType, environment: next.mpesa!.environment }));
         setMpesaEnabled(next.mpesa.enabled);
@@ -68,23 +70,23 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
     <p>Each organisation owns its merchant credentials and chooses which configured providers to accept. Branches use only enabled methods. Leave secret fields blank to keep existing credentials.</p>
     <div className="org-admin-setting-field">
       <h3>M-Pesa Daraja</h3>
-      <p>{providers.mpesa?.credentialsConfigured ? "Credentials are configured." : "No Daraja credentials configured yet."}</p>
+      <p>{!platformAvailability.mpesa ? "Disabled by the platform administrator." : providers.mpesa?.credentialsConfigured ? "Credentials are configured." : "No Daraja credentials configured yet."}</p>
       <label>Business shortcode<input value={mpesa.businessShortCode} onChange={e => setMpesa(v => ({ ...v, businessShortCode: e.target.value }))} maxLength={7} /></label>
       <label>Environment<select value={mpesa.environment} onChange={e => setMpesa(v => ({ ...v, environment: e.target.value }))}><option value="SANDBOX">Sandbox</option><option value="PRODUCTION">Production</option></select></label>
       <label>Transaction type<select value={mpesa.transactionType} onChange={e => setMpesa(v => ({ ...v, transactionType: e.target.value }))}><option value="CustomerPayBillOnline">PayBill</option><option value="CustomerBuyGoodsOnline">Buy Goods / Till</option></select></label>
       <label>Consumer key<input type="password" autoComplete="new-password" value={mpesa.consumerKey} onChange={e => setMpesa(v => ({ ...v, consumerKey: e.target.value }))} placeholder={providers.mpesa ? "Leave blank to retain saved key" : "Daraja consumer key"} /></label>
       <label>Consumer secret<input type="password" autoComplete="new-password" value={mpesa.consumerSecret} onChange={e => setMpesa(v => ({ ...v, consumerSecret: e.target.value }))} placeholder={providers.mpesa ? "Leave blank to retain saved secret" : "Daraja consumer secret"} /></label>
       <label>STK passkey<input type="password" autoComplete="new-password" value={mpesa.passkey} onChange={e => setMpesa(v => ({ ...v, passkey: e.target.value }))} placeholder={providers.mpesa ? "Leave blank to retain saved passkey" : "Daraja passkey"} /></label>
-      <label><input type="checkbox" checked={mpesaEnabled} onChange={e => setMpesaEnabled(e.target.checked)} disabled={!providers.mpesa && !mpesa.consumerKey.trim()} /> Enable M-Pesa for this organisation</label>
+      <label><input type="checkbox" checked={mpesaEnabled} onChange={e => setMpesaEnabled(e.target.checked)} disabled={!platformAvailability.mpesa || (!providers.mpesa && !mpesa.consumerKey.trim())} /> Enable M-Pesa for this organisation</label>
       <button type="button" disabled={Boolean(saving)} onClick={() => void save("MPESA")}>{saving === "MPESA" ? "Saving…" : "Save M-Pesa settings"}</button>
     </div>
     <div className="org-admin-setting-field">
       <h3>Paystack</h3>
-      <p>{providers.paystack?.credentialsConfigured ? "Credentials are configured." : "No Paystack credentials configured yet."}</p>
+      <p>{!platformAvailability.paystack ? "Disabled by the platform administrator." : providers.paystack?.credentialsConfigured ? "Credentials are configured." : "No Paystack credentials configured yet."}</p>
       <label>Environment<select value={paystack.environment} onChange={e => setPaystack(v => ({ ...v, environment: e.target.value, publicKey: "", secretKey: "" }))}><option value="TEST">Test</option><option value="LIVE">Live</option></select></label>
       <label>Public key<input value={paystack.publicKey} onChange={e => setPaystack(v => ({ ...v, publicKey: e.target.value }))} autoComplete="off" /></label>
       <label>Secret key<input type="password" autoComplete="new-password" value={paystack.secretKey} onChange={e => setPaystack(v => ({ ...v, secretKey: e.target.value }))} placeholder={providers.paystack ? "Leave blank to retain saved secret" : "Paystack secret key"} /></label>
-      <label><input type="checkbox" checked={paystackEnabled} onChange={e => setPaystackEnabled(e.target.checked)} disabled={!providers.paystack && !paystack.secretKey.trim()} /> Enable Paystack for this organisation</label>
+      <label><input type="checkbox" checked={paystackEnabled} onChange={e => setPaystackEnabled(e.target.checked)} disabled={!platformAvailability.paystack || (!providers.paystack && !paystack.secretKey.trim())} /> Enable Paystack for this organisation</label>
       <button type="button" disabled={Boolean(saving)} onClick={() => void save("PAYSTACK")}>{saving === "PAYSTACK" ? "Saving…" : "Save Paystack settings"}</button>
     </div>
     <p className="org-admin-note">Saving credentials does not by itself activate live payments. Provider checkout, signed webhook verification and reconciliation must be completed and tested before accepting real transactions.</p>
