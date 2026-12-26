@@ -1616,6 +1616,7 @@ model PublicHoliday {
   name           String @db.VarChar(120)
   holidayDate    DateTime @db.Date
   paid           Boolean @default(true)
+  paidHours      Decimal @default(8) @db.Decimal(5, 2)
   appliesToAll   Boolean @default(true)
   membershipIds  String[] @default([])
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
