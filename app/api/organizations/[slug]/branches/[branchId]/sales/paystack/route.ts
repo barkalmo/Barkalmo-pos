@@ -304,8 +304,8 @@ export async function POST(
           organizationId: actor.organizationId,
           branchId: actor.branchId,
           saleId: sale.id,
-          promotionCode: promotionCode || null,
-          loyaltyPointsRedeemed: Number(redeemPoints),
+          promotionCode: promotionCode || "",
+          loyaltyPointsRedeemed: String(Number(redeemPoints)),
         },
       });
       return NextResponse.json({
@@ -322,9 +322,6 @@ export async function POST(
           data: { status: "FAILED", resultDescription: "Paystack checkout initialization failed.", callbackReceivedAt: new Date() },
         });
         await tx.sale.updateMany({ where: { id: sale.id, branchId: actor.branchId, status: "DRAFT" }, data: { status: "VOIDED" } });
-        await tx.promotionRedemption.deleteMany({ where: { saleId: sale.id } });
-        const redemption = await tx.loyaltyTransaction.findFirst({ where: { saleId: sale.id, type: "REDEEM" } });
-        if (redemption) await tx.loyaltyTransaction.create({ data: { organizationId: actor.organizationId, customerId: redemption.customerId, saleId: sale.id, type: "EARN", points: Math.abs(redemption.points), note: "Restored loyalty points after Paystack checkout initialization failed.", idempotencyKey: "SALE:" + sale.id + ":REDEEM-REVERSAL" } });
         await tx.promotionRedemption.deleteMany({ where: { saleId: sale.id } });
         const redemption = await tx.loyaltyTransaction.findFirst({ where: { saleId: sale.id, type: "REDEEM" } });
         if (redemption) await tx.loyaltyTransaction.create({ data: { organizationId: actor.organizationId, customerId: redemption.customerId, saleId: sale.id, type: "EARN", points: Math.abs(redemption.points), note: "Restored loyalty points after Paystack checkout initialization failed.", idempotencyKey: "SALE:" + sale.id + ":REDEEM-REVERSAL" } });
