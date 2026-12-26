@@ -1546,7 +1546,6 @@ model MpesaPayment {
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, branchId, status, createdAt])
   @@index([onlineOrderId, createdAt])
-  @@index([saleId, createdAt])
 }
 
 
