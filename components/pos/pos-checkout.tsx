@@ -13,6 +13,7 @@ type CartLine = { product: Product; quantity: string };
 type Customer = { id: string; customerCode: string; displayName: string; email: string | null; phone: string | null; pointsBalance: number };
 type LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
 type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; promotionDiscount: string; promotion: { name: string; code: string | null; discount: string } | null; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
+type PosLoadData = { sales?: SaleHistory[]; customers?: Customer[]; program?: LoyaltyProgram; payments?: ReconciliationItem[] };
 type ReconciliationItem = { reference: string; amount: string; currencyCode: string; resultDescription: string | null; sale: { id: string; receiptNo: string; status: string; grandTotal: string; createdAt: string } };
 type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; loyaltyDiscount?: string; loyaltyPointsRedeemed?: number; promotionDiscount?: string; customer?: { displayName: string; customerCode: string } | null; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
@@ -65,7 +66,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
         fetch(`${base}/loyalty-program`, { cache: "no-store" }).catch(() => null),
         fetch(`${base}/sales/paystack/reconcile`, { cache: "no-store" }).catch(() => null),
       ]);
-      const [salesData, customerData, programData, reconciliationData] = await Promise.all([
+      const [salesData, customerData, programData, reconciliationData] = await Promise.all<PosLoadData>([
         salesResponse?.json().catch(() => ({})) ?? {},
         customerResponse?.json().catch(() => ({})) ?? {},
         programResponse?.json().catch(() => ({})) ?? {},
