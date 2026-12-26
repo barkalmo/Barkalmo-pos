@@ -83,6 +83,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
     return NextResponse.json(
       {
+        platformAvailability: {
+          mpesa: availability.MPESA !== false,
+          paystack: availability.PAYSTACK !== false,
+        },
         providers: {
           mpesa: mpesa
             ? { ...serializeMpesaConfiguration(mpesa), updatedAt: mpesa.updatedAt }
