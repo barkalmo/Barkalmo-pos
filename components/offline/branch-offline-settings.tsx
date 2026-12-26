@@ -165,7 +165,7 @@ export function BranchOfflineSettings({ organizationSlug, branchId }: { organiza
           <p style={{ color: "#b54708", fontSize: 13 }}>It will not be retrievable after leaving this page. Rotating again revokes this token.</p>
         </div>}
       </section>
-      <OfflineReviewInbox base={base} />
+      <OfflineReviewInbox base={base} checkoutUrl={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/checkout`} />
     </main>
   );
 }
