@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { saveOfflinePairingToken } from "@/lib/offline/indexeddb-store";
+import { OfflineReviewInbox } from "@/components/offline/offline-review-inbox";
 
 type Device = { id: string; name: string; deviceType: string; status: string };
 type Configuration = { enabled: boolean; storageMode: "DEVICE" | "BRANCH_LAN" | "HYBRID"; branchServerUrl: string | null; updatedAt: string | null };
@@ -164,6 +165,7 @@ export function BranchOfflineSettings({ organizationSlug, branchId }: { organiza
           <p style={{ color: "#b54708", fontSize: 13 }}>It will not be retrievable after leaving this page. Rotating again revokes this token.</p>
         </div>}
       </section>
+      <OfflineReviewInbox base={base} />
     </main>
   );
 }
