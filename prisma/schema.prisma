@@ -58,6 +58,13 @@ enum MpesaPaymentStatus {
   DUPLICATE
 }
 
+enum PaystackPaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  DUPLICATE
+}
+
 enum SubscriptionStatus {
   TRIALING
   ACTIVE
@@ -291,6 +298,7 @@ model Organization {
   mpesaConfiguration MpesaConfiguration?
   paystackConfiguration PaystackConfiguration?
   mpesaPayments MpesaPayment[]
+  paystackPayments PaystackPayment[]
   subscription Subscription?
   subscriptionInvoices SubscriptionInvoice[]
   financeEntries FinanceEntry[]
@@ -1137,6 +1145,7 @@ model OnlineOrder {
   lines            OnlineOrderLine[]
   stockReservations OnlineStockReservation[]
   mpesaPayments MpesaPayment[]
+  paystackPayments PaystackPayment[]
   refunds OnlineOrderRefund[]
   paymentStatus    OnlineOrderPaymentStatus @default(PENDING)
   paymentMethod PaymentMethod?
@@ -1692,4 +1701,27 @@ model PlatformAdminAuditEvent {
   createdAt   DateTime @default(now())
   @@index([actorUserId, createdAt])
   @@index([entityType, entityId])
+}
+
+
+model PaystackPayment {
+  id             String @id @default(cuid())
+  organizationId String
+  branchId       String
+  onlineOrderId  String
+  initiatedById  String
+  reference      String @unique @db.VarChar(120)
+  amount         Decimal @db.Decimal(18, 2)
+  currencyCode   String @db.VarChar(3)
+  status         PaystackPaymentStatus @default(PENDING)
+  resultDescription String? @db.VarChar(500)
+  callbackReceivedAt DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Restrict)
+  onlineOrder    OnlineOrder @relation(fields: [organizationId, onlineOrderId], references: [organizationId, id], onDelete: Restrict)
+  initiatedBy    User @relation(fields: [initiatedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([organizationId, branchId, status, createdAt])
+  @@index([onlineOrderId, createdAt])
 }
