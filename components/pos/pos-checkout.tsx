@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./pos-checkout.module.css";
+import { findProductForScan } from "@/lib/domain/barcode-scanner";
 
 type Product = { id: string; name: string; sku: string; unitPrice: string; unitOfMeasure: string; quantityScale: number; trackInventory: boolean; branchStock: string; codes: { value: string; type: string }[] };
 type CartLine = { product: Product; quantity: string };
@@ -237,7 +238,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
       <div className={styles.workspace}>
         <section className={styles.catalogue}>
           <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>PRODUCT LOOKUP</span><h2>Catalogue</h2></div><span className={styles.count}>{filtered.length} items</span></div>
-          <input className={styles.search} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, SKU, barcode or PLU…" aria-label="Search products" />
+          <input className={styles.search} value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(event) => { if (event.key !== "Enter" || !search.trim()) return; event.preventDefault(); const match = findProductForScan(products, search); if (match) { addProduct(match); setSearch(""); } else { setError("No exact SKU, barcode or PLU match was found for that scan."); } }} autoComplete="off" placeholder="Search or scan barcode / SKU / PLU, then press Enter…" aria-label="Search products or scan a barcode" />
           {loading ? <div className={styles.empty}>Loading catalogue…</div> : filtered.length === 0 ? <div className={styles.empty}>No matching products found.</div> : <div className={styles.productGrid}>{filtered.map((product) => {
             const inCart = cart.find((line) => line.product.id === product.id);
             const stock = Number(product.branchStock);
