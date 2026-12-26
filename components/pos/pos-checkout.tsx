@@ -4,12 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./pos-checkout.module.css";
 import { findProductForScan } from "@/lib/domain/barcode-scanner";
+import { createOfflineOperation, type OfflineScope, type OfflineStorageMode } from "@/lib/offline/identity";
+import { enqueueOfflineOperation, readOfflineSnapshot, saveOfflineSnapshot } from "@/lib/offline/indexeddb-store";
+import { startOfflineSync } from "@/lib/offline/cloud-sync";
 
 type Product = { id: string; name: string; sku: string; unitPrice: string; unitOfMeasure: string; quantityScale: number; trackInventory: boolean; branchStock: string; codes: { value: string; type: string }[] };
 type CartLine = { product: Product; quantity: string };
 type Customer = { id: string; customerCode: string; displayName: string; email: string | null; phone: string | null; pointsBalance: number };
 type LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
 type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; promotionDiscount: string; promotion: { name: string; code: string | null; discount: string } | null; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
+type PosLoadData = { sales?: SaleHistory[]; customers?: Customer[]; program?: LoyaltyProgram; payments?: ReconciliationItem[] };
 type ReconciliationItem = { reference: string; amount: string; currencyCode: string; resultDescription: string | null; sale: { id: string; receiptNo: string; status: string; grandTotal: string; createdAt: string } };
 type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; loyaltyDiscount?: string; loyaltyPointsRedeemed?: number; promotionDiscount?: string; customer?: { displayName: string; customerCode: string } | null; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
@@ -37,30 +41,113 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [offlineScope, setOfflineScope] = useState<OfflineScope | null>(null);
+  const [offlineEnabled, setOfflineEnabled] = useState(false);
+  const [offlineMode, setOfflineMode] = useState<OfflineStorageMode>("DEVICE");
+  const [branchServerUrl, setBranchServerUrl] = useState<string | undefined>();
+  const [isOnline, setIsOnline] = useState(true);
+  const [syncMessage, setSyncMessage] = useState("");
 
   const load = useCallback(async () => {
     setError("");
     try {
-      const [productResponse, salesResponse, customerResponse, programResponse, reconciliationResponse] = await Promise.all([
-        fetch(`${base}/products`, { cache: "no-store" }),
-        fetch(`${base}/sales`, { cache: "no-store" }),
-        fetch(`${base}/customers`, { cache: "no-store" }),
-        fetch(`${base}/loyalty-program`, { cache: "no-store" }),
-        fetch(`${base}/sales/paystack/reconcile`, { cache: "no-store" }),
+      const productResponse = await fetch(`${base}/products`, { cache: "no-store" });
+      if (!productResponse.ok) {
+        const productData = await productResponse.json().catch(() => ({}));
+        throw new Error(productData.error || "Unable to load products");
+      }
+      const productData = await productResponse.json();
+      const catalog = (productData.products || []) as Product[];
+      setProducts(catalog);
+      if (offlineScope) void saveOfflineSnapshot(offlineScope, "products", catalog).catch(() => {});
+      const [salesResponse, customerResponse, programResponse, reconciliationResponse] = await Promise.all([
+        fetch(`${base}/sales`, { cache: "no-store" }).catch(() => null),
+        fetch(`${base}/customers`, { cache: "no-store" }).catch(() => null),
+        fetch(`${base}/loyalty-program`, { cache: "no-store" }).catch(() => null),
+        fetch(`${base}/sales/paystack/reconcile`, { cache: "no-store" }).catch(() => null),
       ]);
-      const [productData, salesData, customerData, programData, reconciliationData] = await Promise.all([
-        productResponse.json(), salesResponse.json(), customerResponse.json(), programResponse.json(), reconciliationResponse.json(),
+      const [salesData, customerData, programData, reconciliationData] = await Promise.all<PosLoadData>([
+        salesResponse?.json().catch(() => ({})) ?? {},
+        customerResponse?.json().catch(() => ({})) ?? {},
+        programResponse?.json().catch(() => ({})) ?? {},
+        reconciliationResponse?.json().catch(() => ({})) ?? {},
       ]);
-      if (!productResponse.ok) throw new Error(productData.error || "Unable to load products");
-      setProducts(productData.products || []);
-      if (salesResponse.ok) setHistory(salesData.sales || []);
-      if (customerResponse.ok) setCustomers(customerData.customers || []);
-      if (programResponse.ok) setLoyaltyProgram(programData.program);
-      if (reconciliationResponse.ok) setReconciliationItems(reconciliationData.payments || []);
+      if (salesResponse?.ok) setHistory(salesData.sales || []);
+      if (customerResponse?.ok) setCustomers(customerData.customers || []);
+      if (programResponse?.ok && programData.program) setLoyaltyProgram(programData.program);
+      if (reconciliationResponse?.ok) setReconciliationItems(reconciliationData.payments || []);
     } catch (caught) {
+      if (offlineScope) {
+        try {
+          const cached = await readOfflineSnapshot<Product[]>(offlineScope, "products");
+          if (cached?.length) {
+            setProducts(cached);
+            setLoyaltyProgram({ enabled: false, earnPointsPerCurrency: "1", redemptionValuePerPoint: "0.01", minimumRedemptionPoints: 100 });
+            setNotice("Offline catalogue loaded from this terminal. Prices and stock will be revalidated when synchronised.");
+            return;
+          }
+        } catch { /* Fall through to the standard load error. */ }
+      }
       setError(caught instanceof Error ? caught.message : "Unable to load point of sale");
     } finally { setLoading(false); }
-  }, [base]);
+  }, [base, offlineScope]);
+
+  useEffect(() => {
+    let active = true;
+    const bootstrapKey = `barkalmo-offline-bootstrap:${organizationSlug}:${branchId}`;
+    const deviceKey = (orgId: string, branch: string) => `barkalmo-offline-device:${orgId}:${branch}`;
+    const apply = (value: { scope: { organizationId: string; branchId: string }; configuration: { enabled: boolean; storageMode: OfflineStorageMode; branchServerUrl?: string | null } }) => {
+      const deviceId = localStorage.getItem(deviceKey(value.scope.organizationId, value.scope.branchId));
+      if (!deviceId) return;
+      setOfflineScope({ ...value.scope, deviceId });
+      setOfflineEnabled(Boolean(value.configuration.enabled));
+      setOfflineMode(value.configuration.storageMode);
+      setBranchServerUrl(value.configuration.branchServerUrl ?? undefined);
+    };
+    const bootstrap = async () => {
+      try {
+        const response = await fetch(`${base}/offline-bootstrap`, { cache: "no-store" });
+        if (!response.ok) throw new Error("Offline settings unavailable.");
+        const value = await response.json();
+        if (!active) return;
+        localStorage.setItem(bootstrapKey, JSON.stringify(value));
+        apply(value);
+      } catch {
+        try {
+          const cached = localStorage.getItem(bootstrapKey);
+          if (active && cached) apply(JSON.parse(cached));
+        } catch { /* Offline setup has not been provisioned on this terminal. */ }
+      }
+    };
+    void bootstrap();
+    return () => { active = false; };
+  }, [base, organizationSlug, branchId]);
+
+  useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+
+  useEffect(() => {
+    if (!offlineEnabled || !offlineScope) return;
+    const stop = startOfflineSync(offlineScope, {
+      mode: offlineMode,
+      lanServerUrl: branchServerUrl,
+      onResult: result => {
+        if ("error" in result) setSyncMessage(result.error);
+        else if (result.accepted > 0) setSyncMessage(`${result.accepted} offline record(s) uploaded to the secure inbox. They remain pending business validation; no sale or receipt is completed yet.`);
+      },
+    });
+    return stop;
+  }, [offlineEnabled, offlineScope, offlineMode, branchServerUrl]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    void navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
 
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
   useEffect(() => {
@@ -153,10 +240,29 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   }
   function removeProduct(productId: string) { setCart((current) => current.filter((line) => line.product.id !== productId)); }
 
+  async function saveOfflineCashDraft() {
+    if (!offlineEnabled || !offlineScope) throw new Error("This terminal has not been paired for offline checkout.");
+    if (paymentMethod !== "CASH") throw new Error("Only cash can be recorded offline. M-Pesa, Paystack, cards and bank transfers require verified online provider confirmation.");
+    if (customerId || promotionCode.trim() || requestedPoints > 0) throw new Error("Customer, promotion and loyalty adjustments require online validation. Clear them before saving a basic offline cash draft.");
+    const operation = createOfflineOperation(offlineScope, "SALE_DRAFT", {
+      receiptNo: `OFFLINE-${crypto.randomUUID()}`,
+      lines: cart.map(line => ({ productId: line.product.id, quantity: line.quantity, displayedUnitPrice: line.product.unitPrice })),
+      paymentMethod: "CASH",
+      status: "PENDING_VALIDATION",
+    });
+    await enqueueOfflineOperation(offlineScope, operation);
+    setCart([]); setPaymentReference(""); setSearch("");
+    setNotice("Offline cash draft saved securely on this terminal. This is not a completed sale or receipt; it will be uploaded for server validation when connectivity returns.");
+  }
+
   async function checkout() {
     if (!cart.length || saving) return;
     setSaving(true); setError(""); setNotice("");
     try {
+      if (!navigator.onLine) {
+        await saveOfflineCashDraft();
+        return;
+      }
       if (paymentMethod === "PAYSTACK") {
                 const response = await fetch(`${base}/sales/paystack`, {
           method: "POST",
@@ -170,11 +276,19 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
         window.location.assign(data.authorizationUrl);
         return;
       }
-      const response = await fetch(`${base}/sales`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
-      });
+      let response: Response;
+      try {
+        response = await fetch(`${base}/sales`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paymentMethod, paymentReference: paymentReference.trim(), customerId: customerId || null, redeemPoints: requestedPoints, promotionCode: promotionCode.trim(), lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+        });
+      } catch (networkError) {
+        if (networkError instanceof TypeError) {
+          throw new Error("The connection was interrupted while confirming checkout. Check recent sales before retrying; the server may already have accepted the payment.");
+        }
+        throw networkError;
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Checkout could not be completed");
       setReceipt(data.sale); setCart([]); setPaymentReference(""); setSearch(""); setRedeemPoints("0"); setPromotionCode("");
@@ -207,7 +321,7 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <div><div className={styles.headerLinks}><Link href="/" className={styles.back}>← Workspace overview</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/promotions`} className={styles.back}>Manage promotions →</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/sales`} className={styles.back}>Sales history →</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/online-orders`} className={styles.back}>Online orders →</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/cashout`} className={styles.back}>Cashout →</Link></div><p className={styles.eyebrow}>BRANCH POINT OF SALE</p><h1>Checkout</h1><p className={styles.subtitle}>Scan or search products, build a cart, record payment and issue a receipt.</p></div>
+        <div><div className={styles.headerLinks}><Link href="/" className={styles.back}>← Workspace overview</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/promotions`} className={styles.back}>Manage promotions →</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/sales`} className={styles.back}>Sales history →</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/online-orders`} className={styles.back}>Online orders →</Link><Link href={`/organizations/${encodeURIComponent(organizationSlug)}/branches/${encodeURIComponent(branchId)}/cashout`} className={styles.back}>Cashout →</Link></div><p className={styles.eyebrow}>BRANCH POINT OF SALE</p><h1>Checkout</h1><p className={styles.subtitle}>Scan or search products, build a cart, record payment and issue a receipt.</p><p role="status">{isOnline ? "Online" : "Offline"}{offlineEnabled ? ` · Offline mode: ${offlineMode}` : " · Offline checkout not configured"}{syncMessage ? ` · ${syncMessage}` : ""}</p></div>
         <div className={styles.headerMeta}><span>Branch checkout</span><strong>{loading ? "Loading…" : `${products.length} catalogue items`}</strong></div>
       </header>
 

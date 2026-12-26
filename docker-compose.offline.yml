@@ -1,0 +1,36 @@
+services:
+  barkalmo-branch-inbox:
+    build:
+      context: .
+      dockerfile: offline-server/Dockerfile
+    image: barkalmo-branch-inbox:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BARKALMO_OFFLINE_DATA_DIR: /var/lib/barkalmo-offline
+      BARKALMO_LAN_HOST: 0.0.0.0
+      BARKALMO_LAN_PORT: 8787
+      BARKALMO_LAN_TLS_CERT: /run/certs/tls.crt
+      BARKALMO_LAN_TLS_KEY: /run/certs/tls.key
+    ports:
+      - "${BARKALMO_LAN_BIND_ADDRESS:-0.0.0.0}:8787:8787"
+    volumes:
+      - barkalmo-offline-data:/var/lib/barkalmo-offline
+      - ./certs:/run/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('https://127.0.0.1:8787/health', { rejectUnauthorized: false }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  barkalmo-offline-data:

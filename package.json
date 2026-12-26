@@ -6,9 +6,10 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "prisma migrate deploy && next start",
+    "offline:server": "node offline-server/server.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts offline-server/*.test.mjs",
     "db:migrate": "prisma migrate deploy",
     "db:generate": "prisma generate"
   },

@@ -239,6 +239,8 @@ model User {
   recordedSubscriptionPayments SubscriptionPayment[]
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
+  createdOfflineDeviceCredentials OfflineDeviceCredential[] @relation("OfflineDeviceCredentialCreator")
+  updatedOfflineBranchConfigurations BranchOfflineConfiguration[] @relation("OfflineBranchConfigurationUpdater")
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
@@ -318,6 +320,9 @@ model Organization {
   accounts Account[]
   journalEntries JournalEntry[]
   devices Device[]
+  offlineDeviceCredentials OfflineDeviceCredential[]
+  offlineOperations OfflineOperation[]
+  offlineConfigurations BranchOfflineConfiguration[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -441,6 +446,9 @@ model Branch {
   payrollRuns PayrollRun[]
   journalEntries JournalEntry[]
   devices Device[]
+  offlineDeviceCredentials OfflineDeviceCredential[]
+  offlineOperations OfflineOperation[]
+  offlineConfiguration BranchOfflineConfiguration?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -1503,10 +1511,71 @@ model Device {
   branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  offlineCredentials OfflineDeviceCredential[]
+  offlineOperations OfflineOperation[]
+  @@unique([organizationId, branchId, id])
   @@unique([organizationId, serialNumber])
   @@index([organizationId, branchId, status])
 }
 
+
+
+model OfflineDeviceCredential {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  deviceId       String
+  tokenHash      String   @unique
+  createdById    String
+  revokedAt      DateTime?
+  lastUsedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  device         Device @relation(fields: [organizationId, branchId, deviceId], references: [organizationId, branchId, id], onDelete: Cascade)
+  createdBy      User @relation("OfflineDeviceCredentialCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  @@index([organizationId, branchId, deviceId, revokedAt])
+  @@index([createdById, createdAt])
+}
+
+
+
+model BranchOfflineConfiguration {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  enabled        Boolean  @default(false)
+  storageMode    String   @default("DEVICE") @db.VarChar(16)
+  branchServerUrl String?
+  updatedById    String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  updatedBy      User @relation("OfflineBranchConfigurationUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, branchId])
+  @@index([updatedById, updatedAt])
+}
+
+model OfflineOperation {
+  id             String   @id @default(cuid())
+  operationId    String   @unique
+  organizationId String
+  branchId       String
+  deviceId       String
+  kind           String   @db.VarChar(40)
+  digest         String   @db.VarChar(64)
+  payload        Json
+  status         String   @default("PENDING") @db.VarChar(24)
+  conflictReason String?
+  receivedAt     DateTime @default(now())
+  processedAt    DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
+  device         Device @relation(fields: [organizationId, branchId, deviceId], references: [organizationId, branchId, id], onDelete: Cascade)
+  @@index([organizationId, branchId, status, receivedAt])
+  @@index([deviceId, receivedAt])
+}
 
 model MpesaConfiguration {
   id                        String   @id @default(cuid())
