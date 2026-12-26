@@ -334,6 +334,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true }, { status: 200 });
     }
 
+    if (!payment.onlineOrderId) return NextResponse.json({ error: "Payment record has no eligible order reference." }, { status: 409 });
+
     await prisma.$transaction(async tx => {
       const current = await tx.paystackPayment.findFirst({ where: { id: payment.id, status: "PENDING" } });
       if (!current) return;
