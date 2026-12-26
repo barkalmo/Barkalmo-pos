@@ -20,12 +20,13 @@ CREATE INDEX "OfflineDeviceCredential_createdById_createdAt_idx"
 ALTER TABLE "OfflineDeviceCredential"
   ADD CONSTRAINT "OfflineDeviceCredential_organizationId_fkey"
   FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+CREATE UNIQUE INDEX "Device_organizationId_branchId_id_key" ON "Device"("organizationId", "branchId", "id");
 ALTER TABLE "OfflineDeviceCredential"
   ADD CONSTRAINT "OfflineDeviceCredential_branchId_fkey"
-  FOREIGN KEY ("branchId") REFERENCES "Branch"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  FOREIGN KEY ("organizationId", "branchId") REFERENCES "Branch"("organizationId", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "OfflineDeviceCredential"
   ADD CONSTRAINT "OfflineDeviceCredential_deviceId_fkey"
-  FOREIGN KEY ("deviceId") REFERENCES "Device"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  FOREIGN KEY ("organizationId", "branchId", "deviceId") REFERENCES "Device"("organizationId", "branchId", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "OfflineDeviceCredential"
   ADD CONSTRAINT "OfflineDeviceCredential_createdById_fkey"
   FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
