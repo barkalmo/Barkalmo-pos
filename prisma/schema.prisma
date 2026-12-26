@@ -239,6 +239,7 @@ model User {
   recordedSubscriptionPayments SubscriptionPayment[]
   createdFinanceEntries FinanceEntry[] @relation("FinanceEntryCreator")
   voidedFinanceEntries FinanceEntry[] @relation("FinanceEntryVoider")
+  createdOfflineDeviceCredentials OfflineDeviceCredential[] @relation("OfflineDeviceCredentialCreator")
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([status])
@@ -318,6 +319,7 @@ model Organization {
   accounts Account[]
   journalEntries JournalEntry[]
   devices Device[]
+  offlineDeviceCredentials OfflineDeviceCredential[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -441,6 +443,7 @@ model Branch {
   payrollRuns PayrollRun[]
   journalEntries JournalEntry[]
   devices Device[]
+  offlineDeviceCredentials OfflineDeviceCredential[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   @@unique([organizationId, code])
@@ -1503,10 +1506,30 @@ model Device {
   branch         Branch @relation(fields: [organizationId, branchId], references: [organizationId, id], onDelete: Cascade)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  offlineCredentials OfflineDeviceCredential[]
   @@unique([organizationId, serialNumber])
   @@index([organizationId, branchId, status])
 }
 
+
+
+model OfflineDeviceCredential {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  deviceId       String
+  tokenHash      String   @unique
+  createdById    String
+  revokedAt      DateTime?
+  lastUsedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch         Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  device         Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  createdBy      User @relation("OfflineDeviceCredentialCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  @@index([organizationId, branchId, deviceId, revokedAt])
+  @@index([createdById, createdAt])
+}
 
 model MpesaConfiguration {
   id                        String   @id @default(cuid())
