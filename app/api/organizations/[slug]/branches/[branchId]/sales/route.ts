@@ -429,10 +429,37 @@ export async function POST(
       LOYALTY_DISCOUNT_EXCEEDS_SALE: "The points discount must be less than the sale subtotal.",
     };
     if (error instanceof Error && loyaltyErrors[error.message]) return NextResponse.json({ error: loyaltyErrors[error.message] }, { status: 409 });
-    if (error instanceof Error && (error.message.includes("Insufficient") || error.message.includes("insufficient") || error.message.includes("unavailable") || error.message.includes("Lot stock changed") ||
-      error.message.includes("precision") || error.message.includes("greater than zero"))) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+    const stockConflict = error instanceof Error && (
+      error.message.includes("Insufficient") || error.message.includes("insufficient") ||
+      error.message.includes("unavailable") || error.message.includes("Lot stock changed") ||
+      error.message.includes("precision") || error.message.includes("greater than zero")
+    );
+    if (offlineOperationId && stockConflict && error instanceof Error) {
+      try {
+        const actor = await requireOrganizationBranchContext(slug, branchId);
+        if (hasPermission(actor.permissions, "sales.create")) {
+          await prisma.$transaction(async tx => {
+            const flagged = await tx.offlineOperation.updateMany({
+              where: {
+                operationId: offlineOperationId, organizationId: actor.organizationId, branchId: actor.branchId,
+                kind: "SALE_DRAFT", status: { in: ["PENDING", "CONFLICT"] },
+              },
+              data: { status: "CONFLICT", conflictReason: error.message.slice(0, 500) },
+            });
+            if (flagged.count === 1) {
+              await tx.auditEvent.create({
+                data: {
+                  organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId,
+                  action: "offline.operation.stock_conflict", entityType: "OfflineOperation", entityId: offlineOperationId,
+                  metadata: { operationId: offlineOperationId, reason: error.message.slice(0, 500) },
+                },
+              });
+            }
+          });
+        }
+      } catch { /* Preserve the original checkout failure if conflict auditing is unavailable. */ }
     }
+    if (stockConflict && error instanceof Error) return NextResponse.json({ error: error.message }, { status: 409 });
     return errorResponse(error, "Checkout failed. No sale was committed.");
   }
 }
