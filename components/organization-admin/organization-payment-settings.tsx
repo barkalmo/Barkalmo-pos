@@ -12,7 +12,7 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
   const [providers, setProviders] = useState<ProviderState>({ mpesa: null, paystack: null });
   const [platformAvailability, setPlatformAvailability] = useState({ mpesa: true, paystack: true });
   const [mpesa, setMpesa] = useState({ businessShortCode: "", transactionType: "CustomerPayBillOnline", environment: "SANDBOX", consumerKey: "", consumerSecret: "", passkey: "" });
-  const [paystack, setPaystack] = useState({ publicKey: "", secretKey: "", environment: "TEST" });
+  const [paystack, setPaystack] = useState({ publicKey: "", secretKey: "", webhookSecret: "", environment: "TEST" });
   const [mpesaEnabled, setMpesaEnabled] = useState(false);
   const [paystackEnabled, setPaystackEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -56,7 +56,7 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
         setMpesa(value => ({ ...value, consumerKey: "", consumerSecret: "", passkey: "" }));
       } else {
         setProviders(current => ({ ...current, paystack: data.configuration }));
-        setPaystack(value => ({ ...value, secretKey: "" }));
+        setPaystack(value => ({ ...value, secretKey: "", webhookSecret: "" }));
       }
       setNotice(`${provider === "MPESA" ? "M-Pesa Daraja" : "Paystack"} settings saved. Credentials are encrypted and are not displayed again.`);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Payment settings could not be saved."); }
@@ -85,7 +85,7 @@ export function OrganizationPaymentSettings({ organizationSlug }: { organization
       <p>{!platformAvailability.paystack ? "Disabled by the platform administrator." : providers.paystack?.credentialsConfigured ? "Credentials are configured." : "No Paystack credentials configured yet."}</p>
       <label>Environment<select value={paystack.environment} onChange={e => setPaystack(v => ({ ...v, environment: e.target.value, publicKey: "", secretKey: "" }))}><option value="TEST">Test</option><option value="LIVE">Live</option></select></label>
       <label>Public key<input value={paystack.publicKey} onChange={e => setPaystack(v => ({ ...v, publicKey: e.target.value }))} autoComplete="off" /></label>
-      <label>Secret key<input type="password" autoComplete="new-password" value={paystack.secretKey} onChange={e => setPaystack(v => ({ ...v, secretKey: e.target.value }))} placeholder={providers.paystack ? "Leave blank to retain saved secret" : "Paystack secret key"} /></label>
+      <label>Secret key<input type="password" autoComplete="new-password" value={paystack.secretKey} onChange={e => setPaystack(v => ({ ...v, secretKey: e.target.value }))} placeholder={providers.paystack ? "Leave blank to retain saved secret" : "Paystack secret key"} /></label>\n      <label>Webhook signing secret<input type="password" autoComplete="new-password" value={paystack.webhookSecret} onChange={e => setPaystack(v => ({ ...v, webhookSecret: e.target.value }))} placeholder="Optional whsec_… signing secret" /></label>
       <label><input type="checkbox" checked={paystackEnabled} onChange={e => setPaystackEnabled(e.target.checked)} disabled={(!platformAvailability.paystack && !paystackEnabled) || (!providers.paystack && !paystack.secretKey.trim())} /> Enable Paystack for this organisation</label>
       <button type="button" disabled={Boolean(saving)} onClick={() => void save("PAYSTACK")}>{saving === "PAYSTACK" ? "Saving…" : "Save Paystack settings"}</button>
     </div>
