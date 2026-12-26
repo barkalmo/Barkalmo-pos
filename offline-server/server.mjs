@@ -265,6 +265,7 @@ export async function createBranchServer({ branchScope, deviceTokens, dataDir, d
       await durableWrite;
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ operationId: operation.id, accepted: true }));
+      if (enableCloudSync) void syncCloudOnce();
     } catch (error) {
       response.writeHead(error?.statusCode ?? 500, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ error: error?.statusCode ? error.message : "Unable to durably store operation." }));
