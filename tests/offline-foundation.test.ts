@@ -15,9 +15,10 @@ testCase("external payment methods cannot be completed offline", () => {
   assert.equal(isExternalPaymentMethod("CASH"), false);
 });
 
-testCase("LAN transport accepts local targets and rejects public or credential-bearing URLs", () => {
-  assert.equal(validateLanServerUrl("http://192.168.1.20:8787").hostname, "192.168.1.20");
+testCase("LAN transport requires HTTPS and rejects public or credential-bearing URLs", () => {
+  assert.equal(validateLanServerUrl("https://192.168.1.20:8787").hostname, "192.168.1.20");
   assert.equal(validateLanServerUrl("https://branch-pos.local").hostname, "branch-pos.local");
   assert.throws(() => validateLanServerUrl("https://example.com"));
-  assert.throws(() => validateLanServerUrl("http://user:pass@192.168.1.20"));
+  assert.throws(() => validateLanServerUrl("http://192.168.1.20:8787"));
+  assert.throws(() => validateLanServerUrl("https://user:pass@192.168.1.20"));
 });
