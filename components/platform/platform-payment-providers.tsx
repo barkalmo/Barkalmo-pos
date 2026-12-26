@@ -25,7 +25,7 @@ export function PlatformPaymentProviders() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, []);
 
   async function update(provider: Provider["provider"], enabled: boolean) {
     setSaving(provider);
