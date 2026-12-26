@@ -28,12 +28,12 @@ export function LeaveManagement({ organizationSlug, branchId }: { organizationSl
   const [notice,setNotice]=useState("");
 
   const load=useCallback(async()=>{
-    setError("");
     try {
       const [leaveResponse,employeeResponse]=await Promise.all([
         fetch(`${base}/leave`,{cache:"no-store"}),
         fetch(`${base}/employees?page=1`,{cache:"no-store"}),
       ]);
+      setError("");
       const leaveData=await leaveResponse.json();
       if(!leaveResponse.ok) throw new Error(leaveData.error||"You do not have permission to view leave requests.");
       const employeeData=await employeeResponse.json();
