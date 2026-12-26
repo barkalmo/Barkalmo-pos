@@ -22,7 +22,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       include: { membership: { select: { id: true, user: { select: { displayName: true, email: true } } } } },
       orderBy: { membership: { user: { displayName: "asc" } } },
     });
-    return NextResponse.json({ profiles: profiles.map(p => ({ id: p.id, membershipId: p.membershipId, employee: p.membership.user, baseSalary: p.baseSalary.toString(), fixedAllowance: p.fixedAllowance.toString(), standardDeduction: p.standardDeduction.toString(), currencyCode: p.currencyCode, effectiveFrom: p.effectiveFrom.toISOString().slice(0,10), payFrequency: p.payFrequency, payBasis: p.payBasis, restDayPayTreatment: p.restDayPayTreatment, restDayPaidHours: p.restDayPaidHours.toString() })) });
+    return NextResponse.json({ profiles: profiles.map(p => ({ id: p.id, membershipId: p.membershipId, employee: p.membership.user, baseSalary: p.baseSalary.toString(), fixedAllowance: p.fixedAllowance.toString(), standardDeduction: p.standardDeduction.toString(), currencyCode: p.currencyCode, effectiveFrom: p.effectiveFrom.toISOString().slice(0,10), payFrequency: p.payFrequency, payBasis: p.payBasis, restDayPayTreatment: p.restDayPayTreatment, restDayPaidHours: p.restDayPaidHours.toString(), employeeCategory: p.employeeCategory })) });
   } catch (error) { return fail(error); }
 }
 
@@ -37,6 +37,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const membershipId = typeof body.membershipId === "string" ? body.membershipId : "";
     const payBasis = body.payBasis === "DAILY" || body.payBasis === "HOURLY" ? body.payBasis : "FIXED_MONTHLY";
     const restDayPayTreatment = body.restDayPayTreatment === "PAID" ? "PAID" : "UNPAID";
+    const employeeCategory = typeof body.employeeCategory === "string" && /^[A-Z0-9_-]{2,40}$/.test(body.employeeCategory.trim().toUpperCase()) ? body.employeeCategory.trim().toUpperCase() : "GENERAL";
     const restDayPaidHours = typeof body.restDayPaidHours === "string" || typeof body.restDayPaidHours === "number" ? Number(body.restDayPaidHours) : 8;
     const baseSalary = money(body.baseSalary), fixedAllowance = money(body.fixedAllowance ?? "0"), standardDeduction = money(body.standardDeduction ?? "0");
     const effectiveFromText = typeof body.effectiveFrom === "string" ? body.effectiveFrom : "";
@@ -49,10 +50,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const org = await prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { currencyCode: true } });
     const profile = await prisma.employeePayProfile.upsert({
       where: { organizationId_membershipId: { organizationId: actor.organizationId, membershipId } },
-      create: { organizationId: actor.organizationId, membershipId, baseSalary, fixedAllowance, standardDeduction, currencyCode: org?.currencyCode ?? "KES", effectiveFrom, payBasis, restDayPayTreatment, restDayPaidHours: new Prisma.Decimal(restDayPaidHours) },
-      update: { baseSalary, fixedAllowance, standardDeduction, currencyCode: org?.currencyCode ?? "KES", effectiveFrom, payBasis, restDayPayTreatment, restDayPaidHours: new Prisma.Decimal(restDayPaidHours), active: true },
+      create: { organizationId: actor.organizationId, membershipId, baseSalary, fixedAllowance, standardDeduction, currencyCode: org?.currencyCode ?? "KES", effectiveFrom, payBasis, restDayPayTreatment, restDayPaidHours: new Prisma.Decimal(restDayPaidHours), employeeCategory },
+      update: { baseSalary, fixedAllowance, standardDeduction, currencyCode: org?.currencyCode ?? "KES", effectiveFrom, payBasis, restDayPayTreatment, restDayPaidHours: new Prisma.Decimal(restDayPaidHours), employeeCategory, active: true },
     });
-    await prisma.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "payroll.profile.saved", entityType: "EmployeePayProfile", entityId: profile.id, metadata: { membershipId, currencyCode: profile.currencyCode, payBasis, restDayPayTreatment, restDayPaidHours } } });
-    return NextResponse.json({ profile: { id: profile.id, membershipId, baseSalary: profile.baseSalary.toString(), fixedAllowance: profile.fixedAllowance.toString(), standardDeduction: profile.standardDeduction.toString(), currencyCode: profile.currencyCode, payBasis: profile.payBasis, restDayPayTreatment: profile.restDayPayTreatment, restDayPaidHours: profile.restDayPaidHours.toString() } }, { status: 201 });
+    await prisma.auditEvent.create({ data: { organizationId: actor.organizationId, branchId: actor.branchId, actorUserId: actor.userId, action: "payroll.profile.saved", entityType: "EmployeePayProfile", entityId: profile.id, metadata: { membershipId, currencyCode: profile.currencyCode, payBasis, restDayPayTreatment, restDayPaidHours, employeeCategory } } });
+    return NextResponse.json({ profile: { id: profile.id, membershipId, baseSalary: profile.baseSalary.toString(), fixedAllowance: profile.fixedAllowance.toString(), standardDeduction: profile.standardDeduction.toString(), currencyCode: profile.currencyCode, payBasis: profile.payBasis, restDayPayTreatment: profile.restDayPayTreatment, restDayPaidHours: profile.restDayPaidHours.toString(), employeeCategory: profile.employeeCategory } }, { status: 201 });
   } catch (error) { return fail(error); }
 }
