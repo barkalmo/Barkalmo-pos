@@ -74,10 +74,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const actor = await actorFor(slug);
     if ("response" in actor) return actor.response;
 
-    const [mpesa, paystack] = await Promise.all([
+    const [mpesa, paystack, platformProviders] = await Promise.all([
       prisma.mpesaConfiguration.findUnique({ where: { organizationId: actor.organization.id } }),
       prisma.paystackConfiguration.findUnique({ where: { organizationId: actor.organization.id } }),
+      prisma.platformPaymentProvider.findMany(),
     ]);
+    const availability = Object.fromEntries(platformProviders.map(item => [item.provider, item.enabled]));
 
     return NextResponse.json(
       {
