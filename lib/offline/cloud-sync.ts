@@ -1,5 +1,5 @@
 import { acknowledgeOfflineOperation, readPendingOfflineOperations } from "./indexeddb-store";
-import type { OfflineOperation, OfflineScope, OfflineStorageMode } from "./identity";
+import type { OfflineScope, OfflineStorageMode } from "./identity";
 import { sendOperationToLanServer } from "./lan-transport";
 
 const BATCH_SIZE = 25;
