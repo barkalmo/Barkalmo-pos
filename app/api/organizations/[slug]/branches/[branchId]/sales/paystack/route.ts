@@ -22,6 +22,40 @@ function errorResponse(error: unknown) {
   return NextResponse.json({ error: "Unable to initialize POS Paystack checkout." }, { status: 500 });
 }
 
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ slug: string; branchId: string }> },
+) {
+  const { slug, branchId } = await params;
+  const reference = request.nextUrl.searchParams.get("reference")?.trim() || "";
+  if (!/^[A-Za-z0-9-]{12,120}$/.test(reference)) {
+    return NextResponse.json({ error: "A valid payment reference is required." }, { status: 400 });
+  }
+  try {
+    const actor = await requireOrganizationBranchContext(slug, branchId);
+    if (!hasPermission(actor.permissions, "sales.read")) {
+      return NextResponse.json({ error: "Permission denied." }, { status: 403 });
+    }
+    const payment = await prisma.paystackPayment.findFirst({
+      where: { reference, organizationId: actor.organizationId, branchId: actor.branchId, saleId: { not: null } },
+      select: {
+        status: true,
+        resultDescription: true,
+        sale: { select: { id: true, receiptNo: true, status: true } },
+      },
+    });
+    if (!payment) return NextResponse.json({ error: "POS payment reference not found." }, { status: 404 });
+    return NextResponse.json({
+      status: payment.status,
+      resultDescription: payment.resultDescription,
+      sale: payment.sale,
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof OrganizationContextError) return NextResponse.json({ error: error.message }, { status: error.status });
+    return NextResponse.json({ error: "Unable to check POS payment status." }, { status: 500 });
+  }
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string; branchId: string }> },
