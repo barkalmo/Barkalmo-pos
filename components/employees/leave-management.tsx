@@ -46,7 +46,7 @@ export function LeaveManagement({ organizationSlug, branchId }: { organizationSl
     } catch(caught){setError(caught instanceof Error?caught.message:"Unable to load leave management.");}
     finally{setLoading(false);}
   },[base,membershipId]);
-  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{void Promise.resolve().then(load);},[load]);
 
   async function createRequest(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault();setBusy(true);setError("");setNotice("");
