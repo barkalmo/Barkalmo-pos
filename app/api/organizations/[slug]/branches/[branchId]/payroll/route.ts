@@ -82,7 +82,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const employeeHolidays = paidHolidays.filter(h => h.appliesToAll || h.membershipIds.includes(p.membershipId)).filter(h => !recorded.days.has(h.holidayDate.getTime()));
       const paidHolidayDates = [...new Set(employeeHolidays.map(h => h.holidayDate.getTime()))];
       const paidHolidayDays = p.payBasis === "DAILY" ? paidHolidayDates.length : 0;
-      const paidHolidayHours = p.payBasis === "HOURLY" ? employeeHolidays.reduce((sum, h) => sum.plus(h.paidHours), new Prisma.Decimal(0)) : new Prisma.Decimal(0);
+      const holidayHoursByDate = new Map<number, Prisma.Decimal>();
+      for (const item of employeeHolidays) {
+        const key = item.holidayDate.getTime();
+        const current = holidayHoursByDate.get(key);
+        if (!current || item.paidHours.greaterThan(current)) holidayHoursByDate.set(key, item.paidHours);
+      }
+      const paidHolidayHours = p.payBasis === "HOURLY"
+        ? [...holidayHoursByDate.values()].reduce((sum, value) => sum.plus(value), new Prisma.Decimal(0))
+        : new Prisma.Decimal(0);
       const attendanceDays = new Prisma.Decimal(recorded.days.size + paidHolidayDays);
       const attendanceHours = recorded.hours.plus(paidHolidayHours);
       const grossPay = p.payBasis === "FIXED_MONTHLY"
