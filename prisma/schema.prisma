@@ -322,7 +322,7 @@ model Organization {
   devices Device[]
   offlineDeviceCredentials OfflineDeviceCredential[]
   offlineOperations OfflineOperation[]
-  offlineConfiguration BranchOfflineConfiguration?
+  offlineConfigurations BranchOfflineConfiguration[]
   application OrganizationApplication?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
