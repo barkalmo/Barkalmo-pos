@@ -25,9 +25,9 @@ CREATE INDEX "PaystackPayment_onlineOrderId_createdAt_idx"
 
 ALTER TABLE "PaystackPayment" ADD CONSTRAINT "PaystackPayment_organizationId_fkey"
   FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "PaystackPayment" ADD CONSTRAINT "PaystackPayment_branchId_organizationId_fkey"
+ALTER TABLE "PaystackPayment" ADD CONSTRAINT "PaystackPayment_organizationId_branchId_fkey"
   FOREIGN KEY ("organizationId", "branchId") REFERENCES "Branch"("organizationId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "PaystackPayment" ADD CONSTRAINT "PaystackPayment_onlineOrderId_organizationId_fkey"
+ALTER TABLE "PaystackPayment" ADD CONSTRAINT "PaystackPayment_organizationId_onlineOrderId_fkey"
   FOREIGN KEY ("organizationId", "onlineOrderId") REFERENCES "OnlineOrder"("organizationId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "PaystackPayment" ADD CONSTRAINT "PaystackPayment_initiatedById_fkey"
   FOREIGN KEY ("initiatedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
