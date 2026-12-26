@@ -9,6 +9,7 @@ type CartLine = { product: Product; quantity: string };
 type Customer = { id: string; customerCode: string; displayName: string; email: string | null; phone: string | null; pointsBalance: number };
 type LoyaltyProgram = { enabled: boolean; earnPointsPerCurrency: string; redemptionValuePerPoint: string; minimumRedemptionPoints: number };
 type Receipt = { id: string; receiptNo: string; subtotal: string; taxTotal: string; grandTotal: string; loyaltyDiscount: string; loyaltyPointsRedeemed: number; promotionDiscount: string; promotion: { name: string; code: string | null; discount: string } | null; customer: { customerCode: string; displayName: string } | null; loyalty: { pointsRedeemed: number; discount: string; pointsEarned: number }; createdAt: string; lines: { productId: string; name: string; sku: string; quantity: string; unitPrice: string; lineTotal: string }[]; payment: { method: string; amount: string; reference: string | null } };
+type ReconciliationItem = { reference: string; amount: string; currencyCode: string; resultDescription: string | null; sale: { id: string; receiptNo: string; status: string; grandTotal: string; createdAt: string } };
 type SaleHistory = { id: string; receiptNo: string; status: string; grandTotal: string; loyaltyDiscount?: string; loyaltyPointsRedeemed?: number; promotionDiscount?: string; customer?: { displayName: string; customerCode: string } | null; createdAt: string; lines: { product: { name: string; sku: string }; quantity: string }[]; payments: { method: string; amount: string }[] };
 
 const METHODS = ["CASH", "MOBILE_MONEY", "CARD", "BANK_TRANSFER", "PAYSTACK"];
@@ -24,6 +25,8 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const [redeemPoints, setRedeemPoints] = useState("0");
   const [promotionCode, setPromotionCode] = useState("");
   const [history, setHistory] = useState<SaleHistory[]>([]);
+  const [reconciliationItems, setReconciliationItems] = useState<ReconciliationItem[]>([]);
+  const [reconciling, setReconciling] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [search, setSearch] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("CASH");
@@ -37,20 +40,22 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
   const load = useCallback(async () => {
     setError("");
     try {
-      const [productResponse, salesResponse, customerResponse, programResponse] = await Promise.all([
+      const [productResponse, salesResponse, customerResponse, programResponse, reconciliationResponse] = await Promise.all([
         fetch(`${base}/products`, { cache: "no-store" }),
         fetch(`${base}/sales`, { cache: "no-store" }),
         fetch(`${base}/customers`, { cache: "no-store" }),
         fetch(`${base}/loyalty-program`, { cache: "no-store" }),
+        fetch(`${base}/sales/paystack/reconcile`, { cache: "no-store" }),
       ]);
-      const [productData, salesData, customerData, programData] = await Promise.all([
-        productResponse.json(), salesResponse.json(), customerResponse.json(), programResponse.json(),
+      const [productData, salesData, customerData, programData, reconciliationData] = await Promise.all([
+        productResponse.json(), salesResponse.json(), customerResponse.json(), programResponse.json(), reconciliationResponse.json(),
       ]);
       if (!productResponse.ok) throw new Error(productData.error || "Unable to load products");
       setProducts(productData.products || []);
       if (salesResponse.ok) setHistory(salesData.sales || []);
       if (customerResponse.ok) setCustomers(customerData.customers || []);
       if (programResponse.ok) setLoyaltyProgram(programData.program);
+      if (reconciliationResponse.ok) setReconciliationItems(reconciliationData.payments || []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load point of sale");
     } finally { setLoading(false); }
@@ -179,6 +184,25 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
     } finally { setSaving(false); }
   }
 
+  async function reconcilePaidSale(reference: string) {
+    if (reconciling) return;
+    setReconciling(reference); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${base}/sales/paystack/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Sale still requires reconciliation.");
+      setNotice("Verified payment reconciled. The sale is now completed and stock/accounting records are posted.");
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Sale still requires reconciliation.");
+      await load();
+    } finally { setReconciling(""); }
+  }
+
   return (
     <main className={styles.page}>
       <header className={styles.header}>
@@ -188,6 +212,14 @@ export function PosCheckout({ organizationSlug, branchId }: { organizationSlug: 
 
       {error && <div className={styles.error} role="alert">{error}</div>}
       {notice && <div className={styles.success} role="status">{notice}</div>}
+      {reconciliationItems.length > 0 && <section className={styles.receipt} aria-labelledby="paystack-reconciliation-title">
+        <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>PAYMENT VERIFIED</span><h2 id="paystack-reconciliation-title">Sales awaiting stock reconciliation</h2></div><span className={styles.count}>{reconciliationItems.length}</span></div>
+        <p>These payments were confirmed by Paystack, but stock or traceable-lot availability changed before fulfilment. Reconcile stock through the normal receiving or inventory workflow, then retry below. The provider is checked again before the sale is completed.</p>
+        {reconciliationItems.map(item => <div key={item.reference} className={styles.receiptTotal}>
+          <span><strong>{item.sale.receiptNo}</strong><small>{item.reference} · {item.resultDescription || "Stock reconciliation required"}</small></span>
+          <span><strong>{item.currencyCode} {money(item.amount)}</strong><button type="button" className={styles.secondary} disabled={Boolean(reconciling)} onClick={() => void reconcilePaidSale(item.reference)}>{reconciling === item.reference ? "Checking…" : "Retry reconciliation"}</button></span>
+        </div>)}
+      </section>}
 
       {receipt && <section className={styles.receipt} id="sale-receipt">
         <div className={styles.receiptTop}><div><span className={styles.eyebrow}>SALE COMPLETED</span><h2>Receipt</h2><p>{receipt.receiptNo}</p></div><button type="button" className={styles.secondary} onClick={() => window.print()}>Print receipt</button></div>
