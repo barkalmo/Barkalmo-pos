@@ -116,14 +116,42 @@ export async function POST(
     const amountSubunits = subtotal.mul(100).toNumber();
     if (!Number.isSafeInteger(amountSubunits) || amountSubunits <= 0) return NextResponse.json({ error: "Sale amount cannot be represented in Paystack subunits." }, { status: 400 });
 
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
     for (const line of saleLines) {
       if (!line.product.trackInventory) continue;
-      const stock = await prisma.inventoryBalance.findFirst({
-        where: { branchId: actor.branchId, productId: line.productId },
-        select: { quantity: true },
-      });
-      if (!stock || stock.quantity.lessThan(line.quantity)) {
-        return NextResponse.json({ error: "Insufficient stock for " + line.product.name + "." }, { status: 409 });
+      const [stock, reservations, lotStock] = await Promise.all([
+        prisma.inventoryBalance.findFirst({
+          where: { branchId: actor.branchId, productId: line.productId },
+          select: { quantity: true },
+        }),
+        prisma.onlineStockReservation.aggregate({
+          where: {
+            organizationId: actor.organizationId,
+            branchId: actor.branchId,
+            productId: line.productId,
+            status: "ACTIVE",
+            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+          },
+          _sum: { quantity: true },
+        }),
+        prisma.inventoryLot.aggregate({
+          where: {
+            organizationId: actor.organizationId,
+            branchId: actor.branchId,
+            productId: line.productId,
+            remainingQuantity: { gt: 0 },
+            OR: [{ expiryDate: null }, { expiryDate: { gte: todayUtc } }],
+          },
+          _sum: { remainingQuantity: true },
+        }),
+      ]);
+      const required = line.quantity.plus(reservations._sum.quantity ?? new Prisma.Decimal(0));
+      if (!stock || stock.quantity.lessThan(required)) {
+        return NextResponse.json({ error: "Insufficient unreserved stock for " + line.product.name + "." }, { status: 409 });
+      }
+      if ((lotStock._sum.remainingQuantity ?? new Prisma.Decimal(0)).lessThan(line.quantity)) {
+        return NextResponse.json({ error: "Traceable, unexpired lot stock is insufficient for " + line.product.name + "." }, { status: 409 });
       }
     }
 
