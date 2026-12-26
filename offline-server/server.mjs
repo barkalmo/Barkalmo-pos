@@ -26,10 +26,10 @@ function decryptOperation(record, dataKey) {
   decipher.setAuthTag(Buffer.from(record.tag, "base64"));
   return JSON.parse(Buffer.concat([decipher.update(Buffer.from(record.ciphertext, "base64")), decipher.final()]).toString("utf8"));
 }
-function validOperation(value, namespace, idempotencyKey) {
+function validOperation(value, branchScope, deviceId, idempotencyKey) {
   return value && typeof value === "object" && !Array.isArray(value) &&
     typeof value.id === "string" && /^[A-Za-z0-9_-]{12,100}$/.test(value.id) &&
-    value.id === idempotencyKey && value.namespace === namespace &&
+    value.id === idempotencyKey && value.namespace === `${branchScope}:${deviceId}` &&
     ALLOWED_KINDS.has(value.kind) &&
     typeof value.createdAt === "string" && !Number.isNaN(Date.parse(value.createdAt)) &&
     value.payload && typeof value.payload === "object" && !Array.isArray(value.payload);
@@ -62,9 +62,9 @@ export async function createBranchServer({ token, namespace, dataDir, dataKey, a
     for (const line of existing.split("\n")) {
       if (!line) continue;
       const record = JSON.parse(line);
-      if (record.namespace !== namespace || typeof record.id !== "string" || typeof record.digest !== "string") throw new Error("Branch journal contains an invalid or foreign record.");
+      if (!record.namespace?.startsWith(`${branchScope}:`) || typeof record.id !== "string" || typeof record.digest !== "string") throw new Error("Branch journal contains an invalid or foreign record.");
       const operation = decryptOperation(record, key);
-      if (digest(operation) !== record.digest || operation.id !== record.id || operation.namespace !== namespace) throw new Error("Branch journal integrity check failed.");
+      if (digest(operation) !== record.digest || operation.id !== record.id || !operation.namespace.startsWith(`${branchScope}:`)) throw new Error("Branch journal integrity check failed.");
       const previous = records.get(record.id);
       if (previous && previous.digest !== record.digest) throw new Error("Branch journal contains an idempotency conflict.");
       records.set(record.id, record);
@@ -106,7 +106,7 @@ export async function createBranchServer({ token, namespace, dataDir, dataKey, a
     }
     try {
       const operation = await readJsonBody(request);
-      if (!validOperation(operation, namespace, idempotencyKey)) {
+      if (!validOperation(operation, branchScope, authenticatedDeviceId, idempotencyKey)) {
         response.writeHead(422, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Operation does not match this branch device." }));
         return;
       }
@@ -117,7 +117,7 @@ export async function createBranchServer({ token, namespace, dataDir, dataKey, a
           throw Object.assign(new Error("Idempotency key was already used for different content."), { statusCode: 409 });
         }
         if (!existing) {
-          const record = { id: operation.id, namespace, kind: operation.kind, createdAt: operation.createdAt, digest: operationDigest, ...encryptOperation(operation, key) };
+          const record = { id: operation.id, namespace: operation.namespace, kind: operation.kind, createdAt: operation.createdAt, digest: operationDigest, ...encryptOperation(operation, key) };
           const line = JSON.stringify(record) + "\\n";
           const file = await open(journalPath, "a", 0o600);
           try { await file.writeFile(line, "utf8"); await file.sync(); }
@@ -137,7 +137,7 @@ export async function createBranchServer({ token, namespace, dataDir, dataKey, a
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], "file:").href) {
   const token = process.env.BARKALMO_LAN_TOKEN;
-  const namespace = process.env.BARKALMO_OFFLINE_NAMESPACE;
+  const branchScope = process.env.BARKALMO_OFFLINE_BRANCH_SCOPE;\n  let deviceTokens;\n  try { deviceTokens = JSON.parse(process.env.BARKALMO_LAN_DEVICE_TOKENS ?? "{}"); }\n  catch { throw new Error("BARKALMO_LAN_DEVICE_TOKENS must be valid JSON."); }
   const dataDir = process.env.BARKALMO_OFFLINE_DATA_DIR ?? "./barkalmo-offline-data";
   const host = process.env.BARKALMO_LAN_HOST ?? "0.0.0.0";
   const port = Number(process.env.BARKALMO_LAN_PORT ?? "8787");
@@ -147,7 +147,7 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], "file:").hre
   const dataKey = process.env.BARKALMO_LAN_DATA_KEY;
   if (!certPath || !keyPath) throw new Error("TLS certificate and private-key files are required; plain HTTP is not supported.");
   const [cert, privateKey] = await Promise.all([readFile(certPath), readFile(keyPath)]);
-  const instance = await createBranchServer({ token, namespace, dataDir, dataKey, allowedOrigin, tls: { cert, key: privateKey } });
+  const instance = await createBranchServer({ branchScope, deviceTokens, dataDir, dataKey, allowedOrigin, tls: { cert, key: privateKey } });
   instance.server.listen(port, host, () => process.stdout.write(`Barkalmo branch inbox listening securely on ${host}:${port}\n`));
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, async () => { await instance.close(); process.exit(0); });
 }
