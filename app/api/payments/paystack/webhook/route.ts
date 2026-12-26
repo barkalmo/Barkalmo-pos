@@ -178,6 +178,26 @@ async function finalizePosSalePayment(payment: {
         createdById: payment.initiatedById,
       },
     });
+    if (sale.customerId) {
+      const program = await tx.loyaltyProgram.findUnique({
+        where: { organizationId: payment.organizationId },
+        select: { enabled: true, earnPointsPerCurrency: true },
+      });
+      const pointsEarned = program?.enabled
+        ? sale.grandTotal.mul(program.earnPointsPerCurrency).toDecimalPlaces(0, Prisma.Decimal.ROUND_FLOOR).toNumber()
+        : 0;
+      if (pointsEarned > 0) {
+        await tx.loyaltyTransaction.create({ data: {
+          organizationId: payment.organizationId,
+          customerId: sale.customerId,
+          saleId: sale.id,
+          type: "EARN",
+          points: pointsEarned,
+          note: "Earned on Paystack POS receipt " + sale.receiptNo,
+          idempotencyKey: "SALE:" + sale.id + ":EARN",
+        } });
+      }
+    }
     await tx.auditEvent.create({
       data: {
         organizationId: payment.organizationId,
@@ -289,6 +309,17 @@ export async function POST(request: NextRequest) {
         }
         if (payment.saleId) {
           await tx.sale.updateMany({ where: { id: payment.saleId, branchId: payment.branchId, status: "DRAFT" }, data: { status: "VOIDED" } });
+          await tx.promotionRedemption.deleteMany({ where: { saleId: payment.saleId } });
+          const redemption = await tx.loyaltyTransaction.findFirst({ where: { saleId: payment.saleId, type: "REDEEM" } });
+          if (redemption) await tx.loyaltyTransaction.create({ data: {
+            organizationId: payment.organizationId,
+            customerId: redemption.customerId,
+            saleId: payment.saleId,
+            type: "EARN",
+            points: Math.abs(redemption.points),
+            note: "Restored loyalty points after failed Paystack POS payment.",
+            idempotencyKey: "SALE:" + payment.saleId + ":REDEEM-REVERSAL",
+          } });
         }
         await tx.auditEvent.create({
           data: {
