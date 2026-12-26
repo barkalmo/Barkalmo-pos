@@ -1499,6 +1499,7 @@ model PaystackConfiguration {
   organizationId           String   @unique
   publicKey                String   @db.VarChar(300)
   secretKeyCiphertext      String
+  webhookSecretCiphertext String?
   environment              String   @default("TEST") @db.VarChar(12)
   enabled                  Boolean  @default(false)
   updatedById              String
